@@ -74,6 +74,63 @@ jobs:
           srv_path.write_text(srv.replace(old_srv, new_srv, 1), encoding="utf-8")
 
           print("Successfully patched server/request.c and dlls/ntdll/unix/server.c")
+
+          # 3. dlls/ntdll/unix/virtual.c (Box64 / Android 4KB vs 64KB granularity alignment)
+          virt_path = src / "dlls/ntdll/unix/virtual.c"
+          virt = virt_path.read_text(encoding="utf-8")
+
+          old_set = (
+              "    void *end = (char *)addr + size;\n"
+              "    unsigned int start_pos, end_pos;\n"
+              "\n"
+              "    assert( !((UINT_PTR)addr & granularity_mask) );\n"
+              "    assert( !(size & granularity_mask) );\n"
+              "    if (!end) end = (void *)~granularity_mask;  /* avoid wrap-around */"
+          )
+          new_set = (
+              "    void *end;\n"
+              "    unsigned int start_pos, end_pos;\n"
+              "\n"
+              "    if (!size) return;\n"
+              "    end = (char *)addr + size;\n"
+              "    if (!end || end < addr) end = (void *)~granularity_mask;  /* avoid wrap-around */\n"
+              "    if (state == AREA_RESERVED || state == AREA_FREE)\n"
+              "    {\n"
+              "        addr = (void *)(((UINT_PTR)addr + granularity_mask) & ~granularity_mask);\n"
+              "        end = (void *)((UINT_PTR)end & ~granularity_mask);\n"
+              "    }\n"
+              "    else\n"
+              "    {\n"
+              "        addr = (void *)((UINT_PTR)addr & ~granularity_mask);\n"
+              "        end = (void *)(((UINT_PTR)end + granularity_mask) & ~granularity_mask);\n"
+              "        if (!end || end < addr) end = (void *)~granularity_mask;\n"
+              "    }\n"
+              "    if (end <= addr) return;\n"
+              "    size = (char *)end - (char *)addr;"
+          )
+          assert virt.count(old_set) == 1, f"Expected 1 match for set_mem_area_state in virtual.c, got {virt.count(old_set)}"
+          virt = virt.replace(old_set, new_set, 1)
+
+          old_preload = (
+              "        if (addr < low_64k)\n"
+              "        {\n"
+              "            size -= (char *)low_64k - (char *)addr;\n"
+              "            addr = low_64k;\n"
+              "        }"
+          )
+          new_preload = (
+              "        if (addr < low_64k)\n"
+              "        {\n"
+              "            if ((char *)addr + size <= (char *)low_64k) continue;\n"
+              "            size -= (char *)low_64k - (char *)addr;\n"
+              "            addr = low_64k;\n"
+              "        }"
+          )
+          assert virt.count(old_preload) == 1, f"Expected 1 match for preload_info guard in virtual.c, got {virt.count(old_preload)}"
+          virt = virt.replace(old_preload, new_preload, 1)
+
+          virt_path.write_text(virt, encoding="utf-8")
+          print("Successfully patched dlls/ntdll/unix/virtual.c")
           PY
 
       - name: Configure and compile Wine 11.23 (WoW64 i386+x86_64)
@@ -81,6 +138,7 @@ jobs:
           mkdir -p /tmp/wine_build /tmp/wine_stage
           cd /tmp/wine_build
           "$WINE_SRC/configure" \
+            CFLAGS="-O2 -DNDEBUG" \
             --prefix=/data/data/com.winlator/files/rootfs/opt/wine \
             --enable-archs=i386,x86_64 \
             --with-x --with-vulkan --with-alsa --with-pulse \
@@ -193,6 +251,9 @@ jobs:
           srv_tmp_ok = "TMPDIR" in srv_s and "/data/data/com.winlator/files/rootfs/tmp" in srv_s
           ntdll_tmp_ok = "TMPDIR" in ntdll_s and "/data/data/com.winlator/files/rootfs/tmp" in ntdll_s
 
+          ntdll_syms = subprocess.check_output(["readelf", "-sW", str(unix_dir / "ntdll.so")], text=True, errors="ignore")
+          ntdll_no_assert_fail = "__assert_fail" not in ntdll_syms
+
           lines = [
               "=== NEEDED LIBS ===",
               *sorted(needed_all),
@@ -204,6 +265,7 @@ jobs:
               f"WIN32U_HAS_WM_POINTER={has_wm_pointer}",
               f"WINESERVER_TMPDIR_PATCH={srv_tmp_ok}",
               f"NTDLL_TMPDIR_PATCH={ntdll_tmp_ok}",
+              f"NTDLL_NO_ASSERT_FAIL={ntdll_no_assert_fail}",
           ]
           text = "\n".join(lines) + "\n"
           print(text)
@@ -215,6 +277,7 @@ jobs:
           assert not missing, f"Unexpected missing libs: {missing}"
           assert has_enable_mip and not has_enable_stub and has_wm_pointer, "win32u.so EnableMouseInPointer check failed"
           assert srv_tmp_ok and ntdll_tmp_ok, "TMPDIR patch check failed"
+          assert ntdll_no_assert_fail, "ntdll.so still imports __assert_fail!"
           PY
 
           # Preserve opt/wine replacement cleanly on ext4
