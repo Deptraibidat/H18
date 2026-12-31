@@ -38,12 +38,14 @@ if (appLockPropertiesFile.exists()) {
     val props = Properties().apply {
         appLockPropertiesFile.inputStream().use { load(it) }
     }
+    val lockEnabledFlag = props.getProperty("enabled", "true").trim().lowercase() != "false"
     val pw = props.getProperty("passphrase", "")
     val salt = props.getProperty("saltHex", "").trim().lowercase()
     val iters = props.getProperty("iterations", "210000").trim().toIntOrNull() ?: 210000
     val cert = props.getProperty("expectedCertSha256", "").trim().lowercase().replace(":", "")
+    // Always keep signing certificate anti-tamper active even when the password prompt is paused.
     expectedCertHex = cert
-    if (pw.length >= 6 && salt.length >= 32) {
+    if (lockEnabledFlag && pw.length >= 6 && salt.length >= 32) {
         val spec = PBEKeySpec(pw.toCharArray(), hexToBytes(salt), iters, 256)
         val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         val derived = skf.generateSecret(spec).encoded
@@ -53,6 +55,22 @@ if (appLockPropertiesFile.exists()) {
         appLockSaltHex = salt
         appLockIters = iters
     }
+}
+
+// Write generated header instead of changing CMake cache args so lock toggles rebuild incrementally.
+val securityHeaderDir = layout.buildDirectory.dir("generated/security").get().asFile
+securityHeaderDir.mkdirs()
+val securityHeaderFile = File(securityHeaderDir, "security_config.h")
+val securityHeaderContent = """
+#pragma once
+#define APP_LOCK_ENABLED ${if (appLockEnabled) 1 else 0}
+#define APP_LOCK_HASH_HEX "$appLockHashHex"
+#define APP_LOCK_SALT_HEX "$appLockSaltHex"
+#define APP_LOCK_ITERS $appLockIters
+#define APP_EXPECTED_CERT_HEX "$expectedCertHex"
+""".trimIndent() + "\n"
+if (!securityHeaderFile.exists() || securityHeaderFile.readText() != securityHeaderContent) {
+    securityHeaderFile.writeText(securityHeaderContent)
 }
 
 android {
@@ -75,14 +93,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++17", "-O2", "-fexceptions")
-                arguments += listOf(
-                    "-DANDROID_STL=c++_shared",
-                    "-DAPP_LOCK_ENABLED=${if (appLockEnabled) "1" else "0"}",
-                    "-DAPP_LOCK_HASH_HEX=$appLockHashHex",
-                    "-DAPP_LOCK_SALT_HEX=$appLockSaltHex",
-                    "-DAPP_LOCK_ITERS=$appLockIters",
-                    "-DAPP_EXPECTED_CERT_HEX=$expectedCertHex"
-                )
+                arguments += listOf("-DANDROID_STL=c++_shared")
             }
         }
     }

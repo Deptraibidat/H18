@@ -51,23 +51,12 @@ target_include_directories(archive_static PRIVATE "${THIRD_PARTY_DIR}/xz/src/lib
 target_compile_definitions(archive_static PRIVATE HAVE_LIBLZMA=1 HAVE_LZMA_H=1 LZMA_API_STATIC=1)
 target_link_libraries(archive_static liblzma)
 
-# --- Build-time App Lock & Anti-Tamper config (defaults safe when keys/applock.properties absent) ---
-set(APP_LOCK_ENABLED "0" CACHE STRING "Enable build-time PBKDF2 App Lock")
-set(APP_LOCK_HASH_HEX "" CACHE STRING "PBKDF2-HMAC-SHA256 derived hash hex")
-set(APP_LOCK_SALT_HEX "" CACHE STRING "Random salt hex")
-set(APP_LOCK_ITERS "210000" CACHE STRING "PBKDF2 iterations")
-set(APP_EXPECTED_CERT_HEX "" CACHE STRING "Expected APK signing cert SHA-256 hex")
-
-# --- JNI Bridge shared library (16KB page-aligned) ---
+# --- JNI Bridge shared library (16KB page-aligned; reads generated security_config.h) ---
 add_library(archive_jni SHARED archive_jni.cpp security_jni.cpp)
-target_include_directories(archive_jni PRIVATE "${THIRD_PARTY_DIR}/libarchive/libarchive")
-target_compile_options(archive_jni PRIVATE "-fvisibility=hidden")
-target_compile_definitions(archive_jni PRIVATE
-    APP_LOCK_ENABLED=${APP_LOCK_ENABLED}
-    APP_LOCK_HASH_HEX="${APP_LOCK_HASH_HEX}"
-    APP_LOCK_SALT_HEX="${APP_LOCK_SALT_HEX}"
-    APP_LOCK_ITERS=${APP_LOCK_ITERS}
-    APP_EXPECTED_CERT_HEX="${APP_EXPECTED_CERT_HEX}"
+target_include_directories(archive_jni PRIVATE
+    "${THIRD_PARTY_DIR}/libarchive/libarchive"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../build/generated/security"
 )
+target_compile_options(archive_jni PRIVATE "-fvisibility=hidden")
 target_link_options(archive_jni PRIVATE "-Wl,-z,max-page-size=16384")
 target_link_libraries(archive_jni PRIVATE archive_static liblzma z log)

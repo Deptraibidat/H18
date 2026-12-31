@@ -7,6 +7,10 @@
 #include <cstring>
 #include <string>
 
+#if __has_include("security_config.h")
+#include "security_config.h"
+#endif
+
 #ifndef APP_LOCK_ENABLED
 #define APP_LOCK_ENABLED 0
 #endif

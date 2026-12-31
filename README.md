@@ -25,7 +25,7 @@ Both APKs are signed with the same personal keystore and communicate over an exp
 - **R8 Obfuscation & Shrinking:** Release builds enable `isMinifyEnabled = true` and `isShrinkResources = true` (mapping saved locally under git-ignored `keys/`).
 - **Native JNI Anti-Tamper (`libarchive_jni.so`):** Checks signing certificate SHA-256, `packageName`, `FLAG_DEBUGGABLE`, `/proc/self/status` (`TracerPid`), and dynamic instrumentation markers (`frida-agent`, `frida-gadget`, `libxposed`).
 - **Build-Time PBKDF2-HMAC-SHA256 App Lock:**
-  - Configure locally in git-ignored `keys/applock.properties` using `scripts/set-applock.ps1`.
+  - Configure locally in git-ignored `keys/applock.properties` using `scripts/set-applock.ps1` (supports `-Disable` / `-Enable` to pause or resume the password prompt while keeping R8 + JNI anti-tamper active).
   - Only the salt, iteration count (`210000`), and derived 256-bit hash are embedded (XOR-obfuscated in native C++). Plaintext passphrases are never stored in Git or the APK.
   - Includes progressive brute-force lockout (`30s` / `60s` / `300s`) and `FLAG_SECURE` while locked.
   - If `keys/applock.properties` is absent when building from source, the lock defaults to disabled so public contributors can still compile cleanly.
