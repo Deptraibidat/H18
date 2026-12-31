@@ -1,29 +1,29 @@
-# H18 — Personal Unity & Ren'Py Game Launcher for Android
+# H18 — Trình chạy game Unity & Ren'Py cá nhân trên Android
 
-Personal-use, strictly open-source 2-APK Android system for managing and running owned Windows **Unity** games (and planned **Ren'Py 7/8** native ARM64 support in Stage 5), tuned for **Redmi Turbo 3** (Snapdragon 8s Gen 3 / Adreno 735, Android 17, non-root).
+Hệ thống 2 APK Android mã nguồn mở hoàn toàn, dùng cho mục đích cá nhân để quản lý và chạy các game Windows **Unity** đã sở hữu (và dự kiến hỗ trợ **Ren'Py 7/8** native ARM64 ở Giai đoạn 5), tối ưu cho **Redmi Turbo 3** (Snapdragon 8s Gen 3 / Adreno 735, Android 17, non-root).
 
-## Architecture (2 APKs)
+## Kiến trúc (2 APK)
 
-| APK | Package ID | Description |
+| APK | Package ID | Mô tả |
 |---|---|---|
-| **GameLauncher** | `com.personal.gamelauncher` | Game library (Room DB), streaming `.zip`/`.7z`/`.rar` import (`libarchive` + `ImportForegroundService`), engine auto-detection (Unity Mono/IL2CPP, Ren'Py 7/8), per-game config, Log Viewer, Unity save & Wine registry backup/restore, and GitHub Releases in-app updater. |
-| **PCRuntime** | `com.winlator` | Fork of `brunodev85/winlator-app` (commit `6179f85`, LGPL-2.1), keeping `applicationId = com.winlator` so Winlator's prebuilt Glibc `box64`/`ld-linux-aarch64.so.1`/Turnip ICD paths (`/data/data/com.winlator/files/rootfs/...`) resolve natively. Pruned for **Adreno 735** (`Turnip 26.2.0`, `Vortek 3.0`, `Gladio 1.2` + `DXVK 1.10.3/2.4.1` + `VKD3D 2.14.1`), Auto-Container (`G:` mapping + isolated saves), Unity Box64 presets, multi-touch + `Xoay` button + live editor, and gamepad support. |
+| **H18 Player** | `com.personal.gamelauncher` | Giao diện tối phẳng kiểu công cụ kỹ thuật (`#000000`/`#0D1117`/`#0A84D6`), lưới thư viện 2 cột, nhập game streaming từ `.zip`/`.7z`/`.rar` (`libarchive`), tự nhận diện engine, cấu hình riêng từng game, Log Viewer, sao lưu save Unity + Registry, cập nhật trong app qua GitHub Releases (không BOM) và gửi log lên GitHub Issues (không cần bật PC 24/7). |
+| **H18 PC Runtime** | `com.h18.pcrt` | Bản fork độc lập từ `brunodev85/winlator-app` (commit `6179f85`, LGPL-2.1). Vá đường dẫn Glibc dạng streaming giữ nguyên độ dài byte (`/data/data/com.winlator` -> `/data/data/com.h18.pcrt`) nên chạy song song an toàn với các app Winlator khác trên cùng điện thoại. Cắt gọn driver cho **Adreno 735** (`Turnip 26.2.0`, `Vortek 3.0`, `Gladio 1.2` + `DXVK 1.10.3/2.4.1` + `VKD3D 2.14.1`), Auto-Container (ánh xạ ổ `G:` + tách riêng save), preset Box64 cho Unity, cảm ứng đa chạm + nút `Xoay` + chỉnh bố cục trực tiếp và hỗ trợ gamepad. |
 
-Both APKs are signed with the same personal keystore and communicate over an explicit Intent + `ContentProvider` protected by the `signature`-level permission `com.personal.gamelauncher.permission.RUNTIME_BRIDGE`.
+Cả 2 APK được ký cùng một personal keystore và giao tiếp qua Explicit Intent + `ContentProvider`, bảo vệ bởi quyền mức `signature` (`com.personal.gamelauncher.permission.RUNTIME_BRIDGE`).
 
-## Install & In-App Updates
+## Cài đặt & Cập nhật trong app
 
-1. Download both `PCRuntime-<version>.apk` and `GameLauncher-<version>.apk` from [Releases](https://github.com/Deptraibidat/H18/releases/latest).
-2. Install both APKs (keep the same signing key across upgrades so saves and inter-APK bridge permission stay intact).
-3. Inside **GameLauncher**, open **Cập nhật** (Update) and tap **Kiểm tra cập nhật** (auto-check on launch defaults to OFF).
-   - Reads `https://github.com/Deptraibidat/H18/releases/latest/download/update.json` over HTTPS (no token embedded).
-   - Verifies exact byte `size` and `sha256` before installing (deletes on mismatch).
-   - Updates **PCRuntime** first, then **GameLauncher**.
+1. Tải cả 2 file `PCRuntime-<version>.apk` và `GameLauncher-<version>.apk` từ [Releases](https://github.com/Deptraibidat/H18/releases/latest).
+2. Cài đặt cả 2 APK (giữ cùng chữ ký keystore khi nâng cấp để bảo toàn file save và quyền cầu nối liên APK).
+3. Trong **H18 Player**, mở mục **Cập nhật** và bấm **Kiểm tra cập nhật** (tự kiểm tra khi mở app mặc định tắt).
+   - Đọc `https://github.com/Deptraibidat/H18/releases/latest/download/update.json` qua HTTPS (không nhúng token).
+   - Kiểm tra chính xác `size` và `sha256` trước khi cài (tự xóa nếu sai lệch).
+   - Cập nhật **H18 PC Runtime** trước, sau đó đến **H18 Player**.
 
-## Documentation & Licenses
+## Tài liệu & Giấy phép
 
-- Technical specification: [docs/SPEC.md](docs/SPEC.md)
-- Stage test guides: [docs/test-logs/](docs/test-logs/)
-- Open-source licenses & notices: [third_party/LICENSES/THIRD-PARTY-NOTICES.md](third_party/LICENSES/THIRD-PARTY-NOTICES.md)
+- Đặc tả kỹ thuật: [docs/SPEC.md](docs/SPEC.md)
+- Hướng dẫn test từng giai đoạn: [docs/test-logs/](docs/test-logs/)
+- Thông báo & giấy phép mã nguồn mở: [third_party/LICENSES/THIRD-PARTY-NOTICES.md](third_party/LICENSES/THIRD-PARTY-NOTICES.md)
 
-No signing keys, passwords, user games, saves, logs, or tokens are stored in this repository.
+Kho mã nguồn này không lưu khóa ký (signing key), mật khẩu, game cá nhân, file save, log hay token.
