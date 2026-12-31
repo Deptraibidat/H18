@@ -17,6 +17,7 @@ public final class ControlLayoutStore {
 
     public static final String MOUSE_RELATIVE = "RELATIVE";
     public static final String MOUSE_ABSOLUTE = "ABSOLUTE";
+    public static final String MOUSE_RAW_3D = "RAW_3D";
 
     public static final class ButtonSpec {
         public final String id;
@@ -86,12 +87,18 @@ public final class ControlLayoutStore {
         return new LayoutConfig(list, 0.5f, MOUSE_ABSOLUTE, 1.0f);
     }
 
+    private static String normalizeMouseMode(String raw) {
+        if (MOUSE_ABSOLUTE.equalsIgnoreCase(raw)) return MOUSE_ABSOLUTE;
+        if (MOUSE_RAW_3D.equalsIgnoreCase(raw)) return MOUSE_RAW_3D;
+        return MOUSE_RELATIVE;
+    }
+
     /** Line-oriented, escaping-safe format (no org.json dependency for JVM tests). */
     public static String serialize(LayoutConfig config) {
         StringBuilder sb = new StringBuilder();
         sb.append(String.format(Locale.US, "META|%.3f|%s|%.3f\n",
                 clamp(config.opacity, 0.15f, 1.0f),
-                MOUSE_ABSOLUTE.equalsIgnoreCase(config.mouseMode) ? MOUSE_ABSOLUTE : MOUSE_RELATIVE,
+                normalizeMouseMode(config.mouseMode),
                 clamp(config.sensitivity, 0.3f, 3.0f)));
         for (ButtonSpec b : config.buttons) {
             sb.append(String.format(Locale.US, "BTN|%s|%s|%s|%s|%.4f|%.4f|%.3f|%d\n",
@@ -118,7 +125,7 @@ public final class ControlLayoutStore {
             try {
                 if ("META".equals(p[0]) && p.length >= 4) {
                     opacity = clamp(Float.parseFloat(p[1]), 0.15f, 1.0f);
-                    mouseMode = MOUSE_ABSOLUTE.equalsIgnoreCase(p[2]) ? MOUSE_ABSOLUTE : MOUSE_RELATIVE;
+                    mouseMode = normalizeMouseMode(p[2]);
                     sensitivity = clamp(Float.parseFloat(p[3]), 0.3f, 3.0f);
                 } else if ("BTN".equals(p[0]) && p.length >= 9) {
                     buttons.add(new ButtonSpec(

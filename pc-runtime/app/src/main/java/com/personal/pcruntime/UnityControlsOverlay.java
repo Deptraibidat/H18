@@ -58,6 +58,7 @@ public class UnityControlsOverlay extends FrameLayout {
     // Active pointer tracking for true simultaneous multi-touch
     private final Map<Integer, ControlLayoutStore.ButtonSpec> activePointers = new HashMap<>();
     private int rotatePointerId = -1;
+    private int touchpadPointerId = -1;
     private long rotateDownMs = 0L;
     private float rotateStartX = 0f, rotateStartY = 0f;
     private float rotateLastX = 0f, rotateLastY = 0f;
@@ -147,13 +148,17 @@ public class UnityControlsOverlay extends FrameLayout {
             buttonsVisible = true;
             enterEditMode();
         }));
-        bar.addView(makeBarAction(context, "Chuột", v -> {
-            config.mouseMode = ControlLayoutStore.MOUSE_RELATIVE.equals(config.mouseMode)
-                    ? ControlLayoutStore.MOUSE_ABSOLUTE
-                    : ControlLayoutStore.MOUSE_RELATIVE;
+        bar.addView(makeBarAction(context, mouseModeLabel(config.mouseMode), v -> {
+            if (ControlLayoutStore.MOUSE_RELATIVE.equals(config.mouseMode)) {
+                config.mouseMode = ControlLayoutStore.MOUSE_ABSOLUTE;
+            } else if (ControlLayoutStore.MOUSE_ABSOLUTE.equals(config.mouseMode)) {
+                config.mouseMode = ControlLayoutStore.MOUSE_RAW_3D;
+            } else {
+                config.mouseMode = ControlLayoutStore.MOUSE_RELATIVE;
+            }
             applyMouseConfig();
             saveLayout();
-            ((TextView) v).setText(ControlLayoutStore.MOUSE_ABSOLUTE.equals(config.mouseMode) ? "Tuyệt đối" : "Tương đối");
+            ((TextView) v).setText(mouseModeLabel(config.mouseMode));
         }));
         bar.addView(makeBarAction(context, "Nhạy-", v -> {
             config.sensitivity = Math.max(0.4f, config.sensitivity - 0.2f);
@@ -239,9 +244,18 @@ public class UnityControlsOverlay extends FrameLayout {
         canvasView.invalidate();
     }
 
+    private static String mouseModeLabel(String mode) {
+        if (ControlLayoutStore.MOUSE_ABSOLUTE.equals(mode)) return "Chạm trực tiếp";
+        if (ControlLayoutStore.MOUSE_RAW_3D.equals(mode)) return "3D Raw";
+        return "Touchpad";
+    }
+
     private void applyMouseConfig() {
         boolean absolute = ControlLayoutStore.MOUSE_ABSOLUTE.equals(config.mouseMode);
-        if (xServer != null) xServer.setRelativeMouseMovement(!absolute);
+        boolean raw3d = ControlLayoutStore.MOUSE_RAW_3D.equals(config.mouseMode);
+        // Only enable WinHandler raw relative deltas when user explicitly selects 3D Raw mode;
+        // otherwise keep X11 pointer injection active so touch/cursor always responds in Unity menus & games.
+        if (xServer != null) xServer.setRelativeMouseMovement(raw3d);
         if (touchpadView != null) {
             touchpadView.setSimTouchScreen(absolute);
             touchpadView.setSensitivity(config.sensitivity);
@@ -259,6 +273,10 @@ public class UnityControlsOverlay extends FrameLayout {
         activePointers.clear();
         rotatePointerId = -1;
         rotateIsDragging = false;
+        if (touchpadPointerId != -1 && touchpadView != null) {
+            touchpadView.mouseMove(0f, 0f, MotionEvent.ACTION_UP);
+        }
+        touchpadPointerId = -1;
         canvasView.invalidate();
     }
 
@@ -312,7 +330,7 @@ public class UnityControlsOverlay extends FrameLayout {
         int ix = Math.round(dx * config.sensitivity);
         int iy = Math.round(dy * config.sensitivity);
         if (ix == 0 && iy == 0) return;
-        if (xServer.isRelativeMouseMovement()) {
+        if (ControlLayoutStore.MOUSE_RAW_3D.equals(config.mouseMode)) {
             WinHandler wh = xServer.getWinHandler();
             if (wh != null) {
                 wh.mouseEvent(MouseEventFlags.MOVE, ix, iy, 0);
@@ -452,10 +470,18 @@ public class UnityControlsOverlay extends FrameLayout {
                         invalidate();
                         return true;
                     }
+                    // When a button is already held, Android keeps sending secondary pointer events here:
+                    // forward the unclaimed finger directly to TouchpadView for true simultaneous multi-touch.
+                    if (action == MotionEvent.ACTION_POINTER_DOWN && touchpadPointerId == -1 && touchpadView != null) {
+                        touchpadPointerId = pid;
+                        touchpadView.mouseMove(x, y, MotionEvent.ACTION_DOWN);
+                        return true;
+                    }
                     return false;
                 }
                 case MotionEvent.ACTION_MOVE: {
                     boolean handledRotate = false;
+                    boolean handledTouchpad = false;
                     if (rotatePointerId != -1) {
                         int rIdx = event.findPointerIndex(rotatePointerId);
                         if (rIdx >= 0) {
@@ -473,11 +499,32 @@ public class UnityControlsOverlay extends FrameLayout {
                             handledRotate = true;
                         }
                     }
-                    return handledRotate || !activePointers.isEmpty();
+                    if (touchpadPointerId != -1 && touchpadView != null) {
+                        int tIdx = event.findPointerIndex(touchpadPointerId);
+                        if (tIdx >= 0) {
+                            touchpadView.mouseMove(event.getX(tIdx), event.getY(tIdx), MotionEvent.ACTION_MOVE);
+                            handledTouchpad = true;
+                        } else {
+                            touchpadView.mouseMove(0f, 0f, MotionEvent.ACTION_UP);
+                            touchpadPointerId = -1;
+                        }
+                    }
+                    return handledRotate || handledTouchpad || !activePointers.isEmpty();
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_POINTER_UP:
                 case MotionEvent.ACTION_CANCEL: {
+                    if (action == MotionEvent.ACTION_CANCEL) {
+                        releaseAllActiveInputs();
+                        return true;
+                    }
+                    if (pid == touchpadPointerId) {
+                        if (touchpadView != null) {
+                            touchpadView.mouseMove(event.getX(idx), event.getY(idx), MotionEvent.ACTION_UP);
+                        }
+                        touchpadPointerId = -1;
+                        return true;
+                    }
                     ControlLayoutStore.ButtonSpec b = activePointers.remove(pid);
                     if (b != null) {
                         boolean wasTap = false;
@@ -491,6 +538,10 @@ public class UnityControlsOverlay extends FrameLayout {
                         }
                         invalidate();
                         return true;
+                    }
+                    if (action == MotionEvent.ACTION_UP && touchpadPointerId != -1) {
+                        if (touchpadView != null) touchpadView.mouseMove(0f, 0f, MotionEvent.ACTION_UP);
+                        touchpadPointerId = -1;
                     }
                     return false;
                 }

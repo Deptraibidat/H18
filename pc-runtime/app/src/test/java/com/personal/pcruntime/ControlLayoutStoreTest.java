@@ -48,4 +48,12 @@ public class ControlLayoutStoreTest {
         assertFalse(cfg.buttons.isEmpty());
         assertEquals(ControlLayoutStore.MOUSE_RELATIVE, cfg.mouseMode);
     }
+
+    @Test
+    public void testRaw3dMouseModeRoundTrip() {
+        ControlLayoutStore.LayoutConfig cfg = ControlLayoutStore.defaultUnityWasdPreset();
+        cfg.mouseMode = ControlLayoutStore.MOUSE_RAW_3D;
+        ControlLayoutStore.LayoutConfig restored = ControlLayoutStore.deserialize(ControlLayoutStore.serialize(cfg));
+        assertEquals(ControlLayoutStore.MOUSE_RAW_3D, restored.mouseMode);
+    }
 }
