@@ -74,7 +74,7 @@ public final class ControlLayoutStore {
         list.add(new ButtonSpec("rotate", "Xoay", ACTION_ROTATE_RIGHT, "", 0.86f, 0.72f, 1.15f, true));
         list.add(new ButtonSpec("middle", "Giữa", ACTION_MOUSE_MIDDLE, "", 0.76f, 0.84f, 0.9f, true));
         list.add(new ButtonSpec("left", "Trái", ACTION_MOUSE_LEFT, "", 0.92f, 0.84f, 1.0f, true));
-        return new LayoutConfig(list, 0.55f, MOUSE_RELATIVE, 1.0f);
+        return new LayoutConfig(list, 0.55f, MOUSE_ABSOLUTE, 1.0f);
     }
 
     public static LayoutConfig defaultPointClickPreset() {

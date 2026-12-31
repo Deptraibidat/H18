@@ -6,7 +6,7 @@ package com.winlator.widget;
 // - Multi-finger or cancel: drop the grace timer and release any left press owned by this controller.
 class SimTouchController {
     static final long HOLD_GRACE_MS = 60L;
-    static final long MIN_CLICK_HOLD_MS = 30L;
+    static final long MIN_CLICK_HOLD_MS = 85L;
     static final float DRAG_START_DISTANCE = TouchpadView.MAX_TAP_TRAVEL_DISTANCE;
 
     interface Sink {

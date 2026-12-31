@@ -38,6 +38,7 @@ import com.personal.gamelauncher.data.SaveBackupInfo
 import com.personal.gamelauncher.data.SaveBackupManager
 import com.personal.gamelauncher.importer.EngineDetector
 import com.personal.gamelauncher.importer.ImportForegroundService
+import com.personal.gamelauncher.importer.NomediaHelper
 import com.personal.gamelauncher.ui.CrashRecoveryDialog
 import com.personal.gamelauncher.ui.CrashReportUi
 import com.personal.gamelauncher.ui.GameConfigScreen
@@ -440,6 +441,7 @@ class MainActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
+            withContext(Dispatchers.IO) { NomediaHelper.ensureNomedia(dir) }
             val detection = withContext(Dispatchers.IO) { EngineDetector.detect(dir) }
             val entity = repo.saveGameFromDetection(
                 title = dir.name,

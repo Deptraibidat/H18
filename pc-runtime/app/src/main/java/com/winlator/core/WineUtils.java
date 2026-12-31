@@ -91,6 +91,8 @@ public abstract class WineUtils {
             }
         }
 
+        installVietnameseFontsIfNeeded(context);
+
         final String[] direct3dLibs = {"d3d8", "d3d9", "d3d10", "d3d10_1", "d3d10core", "d3d11", "d3d12", "d3d12core", "ddraw", "dxgi", "wined3d"};
         final String dllOverridesKey = "Software\\Wine\\DllOverrides";
 
@@ -374,5 +376,88 @@ public abstract class WineUtils {
 
         registryEditor.setStringValues("Software\\Microsoft\\Windows\\CurrentVersion\\Fonts", wineFonts);
         registryEditor.setStringValues("Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", wineFonts);
+    }
+
+    public static void installVietnameseFontsIfNeeded(Context context) {
+        try {
+            File rootDir = RootFS.find(context).getRootDir();
+            File userConfigDir = new File(rootDir, RootFS.USER_CONFIG_PATH);
+            if (!userConfigDir.isDirectory()) userConfigDir.mkdirs();
+            File marker = new File(userConfigDir, "vn_fonts_v1.added");
+            if (marker.isFile()) return;
+
+            File fontsDir = new File(rootDir, RootFS.WINEPREFIX + "/drive_c/windows/Fonts");
+            if (!fontsDir.isDirectory()) fontsDir.mkdirs();
+
+            File regularSrc = firstExistingFile(
+                "/system/fonts/RobotoStatic-Regular.ttf",
+                "/system/fonts/NotoSans-Regular.ttf",
+                "/system/fonts/Roboto-Regular.ttf"
+            );
+            File boldSrc = firstExistingFile(
+                "/system/fonts/RobotoStatic-Bold.ttf",
+                "/system/fonts/NotoSans-Bold.ttf",
+                "/system/fonts/Roboto-Bold.ttf"
+            );
+            File italicSrc = firstExistingFile(
+                "/system/fonts/RobotoStatic-Italic.ttf",
+                "/system/fonts/NotoSans-Italic.ttf",
+                "/system/fonts/Roboto-Italic.ttf"
+            );
+            File boldItalicSrc = firstExistingFile(
+                "/system/fonts/RobotoStatic-BoldItalic.ttf",
+                "/system/fonts/NotoSans-BoldItalic.ttf",
+                "/system/fonts/Roboto-BoldItalic.ttf"
+            );
+
+            if (regularSrc != null) {
+                FileUtils.copy(regularSrc, new File(fontsDir, "Roboto-Regular.ttf"));
+                File segoe = new File(fontsDir, "segoeui.ttf");
+                if (!segoe.isFile()) FileUtils.copy(regularSrc, segoe);
+            }
+            if (boldSrc != null) FileUtils.copy(boldSrc, new File(fontsDir, "Roboto-Bold.ttf"));
+            if (italicSrc != null) FileUtils.copy(italicSrc, new File(fontsDir, "Roboto-Italic.ttf"));
+            if (boldItalicSrc != null) FileUtils.copy(boldItalicSrc, new File(fontsDir, "Roboto-BoldItalic.ttf"));
+
+            File systemRegFile = new File(rootDir, RootFS.WINEPREFIX + "/system.reg");
+            if (systemRegFile.isFile()) {
+                try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemRegFile)) {
+                    registerVietnameseFonts(registryEditor);
+                }
+            }
+            FileUtils.writeString(marker, String.valueOf(System.currentTimeMillis()));
+        } catch (Throwable ignored) {}
+    }
+
+    static final String[][] VN_FONT_ENTRIES = {
+        {"Roboto (TrueType)", "Roboto-Regular.ttf"},
+        {"Roboto Bold (TrueType)", "Roboto-Bold.ttf"},
+        {"Roboto Italic (TrueType)", "Roboto-Italic.ttf"},
+        {"Roboto Bold Italic (TrueType)", "Roboto-BoldItalic.ttf"}
+    };
+
+    static final String[][] VN_FONT_SUBSTITUTES = {
+        {"Segoe UI", "Roboto"},
+        {"Arial", "Roboto"},
+        {"Tahoma", "Roboto"},
+        {"MS Shell Dlg", "Roboto"},
+        {"MS Shell Dlg 2", "Roboto"},
+        {"Verdana", "Roboto"}
+    };
+
+    static void registerVietnameseFonts(WineRegistryEditor registryEditor) {
+        registryEditor.setStringValues("Software\\Microsoft\\Windows\\CurrentVersion\\Fonts", VN_FONT_ENTRIES);
+        registryEditor.setStringValues("Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", VN_FONT_ENTRIES);
+
+        registryEditor.setStringValues("Software\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes", VN_FONT_SUBSTITUTES);
+        registryEditor.setStringValues("Software\\Wine\\Fonts\\Replacements", VN_FONT_SUBSTITUTES);
+    }
+
+    private static File firstExistingFile(String... paths) {
+        for (String p : paths) {
+            File f = new File(p);
+            if (f.isFile() && f.canRead()) return f;
+        }
+        return null;
     }
 }

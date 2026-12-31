@@ -147,7 +147,15 @@ public class XServer {
 
     public void injectPointerMove(int x, int y) {
         try (XLock lock = lock(Lockable.WINDOW_MANAGER, Lockable.INPUT_DEVICE)) {
+            int oldX = pointer.getX();
+            int oldY = pointer.getY();
             pointer.setPosition(x, y);
+            int dx = pointer.getX() - oldX;
+            int dy = pointer.getY() - oldY;
+            if (dx != 0 || dy != 0) {
+                XInputExtension xInputExtension = getExtension(XInputExtension.class);
+                if (xInputExtension != null) xInputExtension.sendRawMotion(dx, dy);
+            }
         }
     }
 

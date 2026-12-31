@@ -1,0 +1,94 @@
+name: Analyze H18 Diagnostic Issue Log
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  analyze:
+    if: >-
+      contains(github.event.issue.body, '=== H18 DIAGNOSTIC LOG BUNDLE ===') ||
+      startsWith(github.event.issue.title, '[H18 Log]') ||
+      startsWith(github.event.issue.title, '[H18 Crash]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Parse log bundle and post Vietnamese diagnosis
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = context.payload.issue.body || '';
+            const pick = (re) => {
+              const m = body.match(re);
+              return m ? m[1].trim() : 'không rõ';
+            };
+
+            const device = pick(/Device\s*:\s*(.+)/);
+            const android = pick(/Android\s*:\s*(.+)/);
+            const pageSize = pick(/PAGESIZE\s*:\s*(.+)/);
+            const launcher = pick(/GameLauncher\s*:\s*(.+)/);
+            const pcrt = pick(/PCRuntime\s*:\s*(.+)/);
+            const allFiles = pick(/AllFilesAccess\s*:\s*(.+)/);
+            const driver = pick(/graphicsDriver\s*:\s*(.+)/);
+            const dx = pick(/dxWrapper\s*:\s*(.+)/);
+            const box64 = pick(/box64Preset\s*:\s*(.+)/);
+            const exitCode = pick(/exitCode\s*:\s*(-?\d+)/);
+
+            const findings = [];
+            const labels = new Set(['auto-analyzed']);
+
+            if (exitCode === '0') {
+              findings.push('Phiên chạy kết thúc bình thường (`exitCode=0`).');
+              labels.add('healthy-log');
+            } else {
+              findings.push(`Phiên chạy thoát bất thường với \`exitCode=${exitCode}\`.`);
+              labels.add('crash');
+            }
+
+            if (/error=2|No such file or directory.*box64|PT_INTERP/i.test(body)) {
+              findings.push('**Box64 / Đường dẫn rootfs**: Phát hiện lỗi `error=2` hoặc `PT_INTERP`. Hãy đảm bảo đang cài **H18 PC Runtime (`com.h18.pcrt`) v1.2.0+** và xóa dữ liệu app nếu vừa nâng cấp từ bản cũ.');
+              labels.add('box64');
+            }
+            if (/VK_ERROR_DEVICE_LOST|vkCreateDevice|failed to initialize vulkan/i.test(body)) {
+              findings.push('**Vulkan / Driver GPU**: Phát hiện lỗi thiết bị Vulkan. Thử đổi driver sang **Vortek 3.0** hoặc **DXVK 1.10.3** (áp dụng nhanh từ `game-profiles.json`).');
+              labels.add('vulkan');
+            }
+            if (/SIGSEGV|segfault|page fault|unhandled exception/i.test(body)) {
+              findings.push('**Box64 Dynarec / Bộ nhớ**: Phát hiện `SIGSEGV` / `page fault`. Thử chuyển Box64 preset sang **STABILITY** và bật cờ `-force-gfx-direct`.');
+              labels.add('box64');
+            }
+            if (/AllFilesAccess\s*:\s*false/i.test(body)) {
+              findings.push('**Quyền bộ nhớ**: `AllFilesAccess=false`. Hãy cấp quyền *Truy cập tất cả tệp* trong **H18 Player → Cài đặt**.');
+            }
+            if (findings.length === 1 && exitCode !== '0') {
+              findings.push('Chưa khớp mẫu lỗi tự động phổ biến. Kiểm tra đoạn cuối `PCRUNTIME SESSION LOG` và `LAUNCHER LOGCAT` trong issue để phân tích chi tiết.');
+            }
+
+            const comment = [
+              '### Phân tích tự động H18 Diagnostic Log',
+              '',
+              `- **Thiết bị:** \`${device}\` · Android \`${android}\` · PAGESIZE \`${pageSize}\``,
+              `- **App:** \`${launcher}\` · \`${pcrt}\``,
+              `- **Cấu hình:** driver=\`${driver}\`, dx=\`${dx}\`, box64=\`${box64}\`, allFiles=\`${allFiles}\``,
+              '',
+              '**Kết quả chẩn đoán:**',
+              ...findings.map((f) => `- ${f}`),
+              '',
+              '_Phân tích tự động bởi GitHub Actions (không lưu trữ game)._'
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: comment
+            });
+
+            await github.rest.issues.addLabels({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              labels: Array.from(labels)
+            });

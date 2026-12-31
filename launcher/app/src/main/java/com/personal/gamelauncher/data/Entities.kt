@@ -47,7 +47,9 @@ data class GameConfigEntity(
     val forceFullscreen: Boolean = true,
     val forceRunViaPcRuntime: Boolean = false,
     val controlProfileId: String? = null,
-    val extraEnvVarsJson: String? = null
+    val extraEnvVarsJson: String? = null,
+    val fpsLimit: Int = 0, // 0 = off, 30 / 45 / 60 / 90 / 120
+    val hudMode: Int = 0   // 0 = off, 1 = simple FPS, 2 = full HUD
 )
 
 @Entity(

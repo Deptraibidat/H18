@@ -27,7 +27,9 @@ class PcRuntimeIntentTest {
             box64Preset = "UNITY_IL2CPP",
             execArgs = "-force-gfx-direct",
             forceFullscreen = true,
-            extraEnvVarsJson = "{\"TU_DEBUG\":\"noconform\"}"
+            extraEnvVarsJson = "{\"TU_DEBUG\":\"noconform\"}",
+            fpsLimit = 60,
+            hudMode = 1
         )
 
         val payload = PcRuntimeLauncher.buildPayload(game, cfg, "sess-456")
@@ -44,6 +46,8 @@ class PcRuntimeIntentTest {
         assertEquals("UNITY_IL2CPP", payload.extras["box64_preset"])
         assertEquals("-force-gfx-direct", payload.extras["exec_args"])
         assertEquals(true, payload.extras["force_fullscreen"])
+        assertEquals(60, payload.extras["fps_limit"])
+        assertEquals(1, payload.extras["hud_mode"])
         assertTrue(payload.logUriString == "content://com.personal.gamelauncher.bridge/logs/sess-456")
         assertTrue(payload.saveSyncUriString == "content://com.personal.gamelauncher.bridge/saves/game-123")
     }

@@ -16,7 +16,7 @@ public class ControlLayoutStoreTest {
         assertTrue(cfg.buttons.stream().anyMatch(b -> "d".equals(b.id) && "KEY_D".equals(b.actionValue)));
         assertTrue(cfg.buttons.stream().anyMatch(b -> ControlLayoutStore.ACTION_ROTATE_RIGHT.equals(b.actionType)));
         assertTrue(cfg.buttons.stream().anyMatch(b -> ControlLayoutStore.ACTION_MOUSE_MIDDLE.equals(b.actionType)));
-        assertEquals(ControlLayoutStore.MOUSE_RELATIVE, cfg.mouseMode);
+        assertEquals(ControlLayoutStore.MOUSE_ABSOLUTE, cfg.mouseMode);
     }
 
     @Test
@@ -46,7 +46,7 @@ public class ControlLayoutStoreTest {
     public void testDeserializeEmptyFallsBackToDefault() {
         ControlLayoutStore.LayoutConfig cfg = ControlLayoutStore.deserialize("");
         assertFalse(cfg.buttons.isEmpty());
-        assertEquals(ControlLayoutStore.MOUSE_RELATIVE, cfg.mouseMode);
+        assertEquals(ControlLayoutStore.MOUSE_ABSOLUTE, cfg.mouseMode);
     }
 
     @Test

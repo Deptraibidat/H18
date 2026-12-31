@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -51,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +67,9 @@ import com.personal.gamelauncher.bridge.GitHubLogUploader
 import com.personal.gamelauncher.bridge.PcRuntimeLauncher
 import com.personal.gamelauncher.bridge.PcRuntimeStatus
 import com.personal.gamelauncher.bridge.StorageFolderOpener
+import com.personal.gamelauncher.updater.GameProfileSync
 import com.personal.gamelauncher.updater.GitHubUpdater
+import kotlinx.coroutines.launch
 
 /**
  * Settings screen showing ONLY real, implemented capabilities of H18 Player.
@@ -82,7 +86,11 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var autoCheck by remember { mutableStateOf(GitHubUpdater.isAutoCheckEnabled(context)) }
+    var cachedProfiles by remember { mutableStateOf(GameProfileSync.loadCached(context)) }
+    var profileSyncStatus by remember { mutableStateOf<String?>(null) }
+    var syncingProfiles by remember { mutableStateOf(false) }
     var logRepo by remember { mutableStateOf(GitHubLogUploader.getLogRepo(context)) }
     var logPat by remember { mutableStateOf(GitHubLogUploader.getPat(context)) }
     var showPat by remember { mutableStateOf(false) }
@@ -312,6 +320,63 @@ fun SettingsScreen(
                             autoCheck = it
                             GitHubUpdater.setAutoCheckEnabled(context, it)
                         }
+                    )
+                }
+            }
+
+            H18Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(H18Spacing.sm)
+                ) {
+                    Icon(
+                        Icons.Rounded.Sync,
+                        contentDescription = null,
+                        tint = H18Colors.AccentLight,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text("Hồ sơ cấu hình game", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (cachedProfiles != null) {
+                                "${cachedProfiles!!.profiles.size} hồ sơ · cập nhật ${cachedProfiles!!.updatedAt.take(10)}"
+                            } else {
+                                "Chưa đồng bộ game-profiles.json từ GitHub Pages"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = H18Colors.TextSecondary
+                        )
+                    }
+                    OutlinedButton(
+                        enabled = !syncingProfiles,
+                        onClick = {
+                            syncingProfiles = true
+                            profileSyncStatus = "Đang đồng bộ..."
+                            scope.launch {
+                                GameProfileSync.syncFromGitHub(context)
+                                    .onSuccess {
+                                        cachedProfiles = it
+                                        profileSyncStatus = "Đã cập nhật ${it.profiles.size} hồ sơ cấu hình."
+                                    }
+                                    .onFailure {
+                                        profileSyncStatus = "Đồng bộ lỗi: ${it.message}"
+                                    }
+                                syncingProfiles = false
+                            }
+                        },
+                        border = BorderStroke(1.dp, H18Colors.Border),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(if (syncingProfiles) "..." else "Đồng bộ", color = H18Colors.AccentLight)
+                    }
+                }
+                if (!profileSyncStatus.isNullOrBlank()) {
+                    Spacer(Modifier.height(H18Spacing.xxs))
+                    Text(
+                        text = profileSyncStatus.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = H18Colors.AccentLight
                     )
                 }
             }

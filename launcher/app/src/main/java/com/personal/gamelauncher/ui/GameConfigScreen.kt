@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -51,8 +52,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +68,8 @@ import com.personal.gamelauncher.bridge.StorageFolderOpener
 import com.personal.gamelauncher.data.GameConfigEntity
 import com.personal.gamelauncher.data.GameEntity
 import com.personal.gamelauncher.data.SaveBackupInfo
+import com.personal.gamelauncher.updater.GameProfileSync
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -85,6 +90,7 @@ fun GameConfigScreen(
     onRestoreSave: (GameEntity, SaveBackupInfo) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var title by remember(game.id) { mutableStateOf(game.title) }
     var exePath by remember(game.id) { mutableStateOf(game.executablePath ?: "") }
     var company by remember(game.id) { mutableStateOf(game.unityCompany ?: "") }
@@ -100,6 +106,10 @@ fun GameConfigScreen(
     var execArgs by remember(game.id) { mutableStateOf(initialConfig.execArgs) }
     var forceFullscreen by remember(game.id) { mutableStateOf(initialConfig.forceFullscreen) }
     var extraEnvJson by remember(game.id) { mutableStateOf(initialConfig.extraEnvVarsJson ?: "") }
+    var fpsLimit by remember(game.id) { mutableIntStateOf(initialConfig.fpsLimit) }
+    var hudMode by remember(game.id) { mutableIntStateOf(initialConfig.hudMode) }
+    var profileNote by remember(game.id) { mutableStateOf<String?>(null) }
+    var syncingProfile by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     val forceGfxDirect = execArgs.contains("-force-gfx-direct")
@@ -169,7 +179,9 @@ fun GameConfigScreen(
                                         box64CustomEnvJson = customBox64Json.trim().ifEmpty { null },
                                         execArgs = execArgs.trim(),
                                         forceFullscreen = forceFullscreen,
-                                        extraEnvVarsJson = extraEnvJson.trim().ifEmpty { null }
+                                        extraEnvVarsJson = extraEnvJson.trim().ifEmpty { null },
+                                        fpsLimit = fpsLimit,
+                                        hudMode = hudMode
                                     )
                                 )
                             }
@@ -429,6 +441,82 @@ fun GameConfigScreen(
                         placeholder = { Text("{\"BOX64_DYNAREC_STRONGMEM\":\"1\"}") },
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Spacer(Modifier.height(H18Spacing.md))
+                Text("Giới hạn FPS", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(H18Spacing.xs))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(H18Spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(H18Spacing.xs)
+                ) {
+                    listOf(0 to "Tắt", 30 to "30", 45 to "45", 60 to "60", 90 to "90", 120 to "120").forEach { (fps, label) ->
+                        H18FilterPill(label, fpsLimit == fps, onClick = { fpsLimit = fps })
+                    }
+                }
+
+                Spacer(Modifier.height(H18Spacing.md))
+                Text("Hiển thị FPS HUD", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(H18Spacing.xs))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(H18Spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(H18Spacing.xs)
+                ) {
+                    listOf(0 to "Tắt", 1 to "Chỉ FPS", 2 to "Đầy đủ").forEach { (mode, label) ->
+                        H18FilterPill(label, hudMode == mode, onClick = { hudMode = mode })
+                    }
+                }
+
+                Spacer(Modifier.height(H18Spacing.md))
+                OutlinedButton(
+                    enabled = !syncingProfile,
+                    onClick = {
+                        syncingProfile = true
+                        profileNote = "Đang tải hồ sơ cấu hình từ GitHub Pages..."
+                        scope.launch {
+                            val catalog = GameProfileSync.syncFromGitHub(context).getOrNull()
+                                ?: GameProfileSync.loadCached(context)
+                            syncingProfile = false
+                            if (catalog == null || catalog.profiles.isEmpty()) {
+                                profileNote = "Không tải được game-profiles.json."
+                            } else {
+                                val matched = GameProfileSync.findBestProfile(game, catalog.profiles)
+                                if (matched != null) {
+                                    resolution = matched.resolution
+                                    driver = matched.graphicsDriver
+                                    dxWrapper = matched.dxWrapper
+                                    dxvkVersion = matched.dxvkVersion
+                                    box64Preset = matched.box64Preset
+                                    execArgs = matched.execArgs
+                                    forceFullscreen = matched.forceFullscreen
+                                    fpsLimit = matched.fpsLimit
+                                    hudMode = matched.hudMode
+                                    extraEnvJson = matched.extraEnvVarsJson
+                                    profileNote = "Đã áp dụng '${matched.name}'. ${matched.notes} Bấm Lưu để ghi lại."
+                                } else {
+                                    profileNote = "Không tìm thấy hồ sơ phù hợp."
+                                }
+                            }
+                        }
+                    },
+                    border = BorderStroke(1.dp, H18Colors.Primary),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.AutoFixHigh, null, tint = H18Colors.AccentLight, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(H18Spacing.xs))
+                    Text(
+                        if (syncingProfile) "Đang đồng bộ..." else "Áp dụng cấu hình tối ưu (GitHub Profiles)",
+                        color = H18Colors.AccentLight
+                    )
+                }
+                if (!profileNote.isNullOrBlank()) {
+                    Spacer(Modifier.height(H18Spacing.xxs))
+                    Text(
+                        text = profileNote.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = H18Colors.AccentLight
                     )
                 }
 

@@ -217,6 +217,11 @@ public final class AutoContainerManager {
 
         String dxWrapperExtra = nonEmpty(launchIntent.getStringExtra("dx_wrapper"), "dxvk").toLowerCase();
         String dxvkVersion = nonEmpty(launchIntent.getStringExtra("dxvk_version"), DefaultVersion.MAJOR_DXVK);
+        int fpsLimit = Math.max(0, launchIntent.getIntExtra("fps_limit", 0));
+        int hudMode = Math.max(0, Math.min(2, launchIntent.getIntExtra("hud_mode", 0)));
+        container.setHUDMode((byte) hudMode);
+        container.saveData();
+
         String dxWrapper;
         String dxWrapperConfig;
         if (dxWrapperExtra.equals(DXWrappers.WINED3D)) {
@@ -224,7 +229,10 @@ public final class AutoContainerManager {
             dxWrapperConfig = "version=" + DefaultVersion.WINED3D;
         } else {
             dxWrapper = DXWrappers.DXVK;
-            dxWrapperConfig = "version=" + dxvkVersion + "|version=" + DefaultVersion.VKD3D;
+            String dxvkPart = fpsLimit > 0
+                    ? "version=" + dxvkVersion + ",framerate=" + fpsLimit
+                    : "version=" + dxvkVersion;
+            dxWrapperConfig = dxvkPart + "|version=" + DefaultVersion.VKD3D;
         }
 
         String box64Preset = nonEmpty(launchIntent.getStringExtra("box64_preset"), Box64Preset.UNITY_MONO);
@@ -236,6 +244,9 @@ public final class AutoContainerManager {
         String customBox64Json = launchIntent.getStringExtra("box64_custom_env");
 
         EnvVars envVars = new EnvVars();
+        if (fpsLimit > 0) {
+            envVars.put("DXVK_FRAME_RATE", String.valueOf(fpsLimit));
+        }
         if (extraEnvJson != null && !extraEnvJson.trim().isEmpty()) {
             Map<String, String> parsed = UnityPresetProvider.parseFlatJsonMap(extraEnvJson);
             for (Map.Entry<String, String> entry : parsed.entrySet()) {
@@ -262,6 +273,9 @@ public final class AutoContainerManager {
         content.append("\n[Extra Data]\n");
         content.append("screenSize=").append(resolution).append('\n');
         content.append("graphicsDriver=").append(graphicsDriver).append('\n');
+        if (graphicsDriverExtra.equals(GraphicsDrivers.VORTEK) && fpsLimit > 0) {
+            content.append("graphicsDriverConfig=framerate=").append(fpsLimit).append("|\n");
+        }
         content.append("dxwrapper=").append(dxWrapper).append('\n');
         content.append("dxwrapperConfig=").append(dxWrapperConfig).append('\n');
         content.append("box64Preset=").append(box64Preset).append('\n');

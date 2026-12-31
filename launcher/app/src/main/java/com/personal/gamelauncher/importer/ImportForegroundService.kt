@@ -195,6 +195,7 @@ class ImportForegroundService : Service() {
 
             // Flatten single nested root directory if present
             val effectiveRoot = unwrapSingleChildDir(targetDir)
+            NomediaHelper.ensureNomedia(gamesRoot, targetDir, effectiveRoot)
             val detection = EngineDetector.detect(effectiveRoot)
             val cleanTitle = archiveName
                 .substringBeforeLast('.')

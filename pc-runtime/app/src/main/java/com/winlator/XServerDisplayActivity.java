@@ -438,6 +438,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 break;
             case R.id.menu_item_toggle_fullscreen:
                 renderer.toggleFullscreen();
+                if (touchpadView != null) touchpadView.postDelayed(touchpadView::refreshXform, 120);
                 drawerLayout.closeDrawers();
                 break;
             case R.id.menu_item_task_manager:
@@ -566,6 +567,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
 
         if (verifyUserRegistry()) containerDataChanged = true;
+        WineUtils.installVietnameseFontsIfNeeded(this);
         if (extractDXWrapperFiles()) containerDataChanged = true;
 
         if (!wincomponents.equals(container.getExtra("wincomponents"))) {
@@ -720,10 +722,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         FrameLayout rootView = findViewById(R.id.FLXServerDisplay);
         xServerView = new XServerView(this, xServer);
         final GLRenderer renderer = xServerView.getRenderer();
-        renderer.setCursorVisible(false);
+        renderer.setCursorVisible(true);
         renderer.setCursorColor(preferences.getInt("cursor_color", 0xffffff));
         renderer.setCursorScale(preferences.getFloat("cursor_scale", 1.0f));
-        renderer.setForceWindowsFullscreen(shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1"));
+        boolean forceFs = shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1");
+        renderer.setForceWindowsFullscreen(forceFs);
 
         xServer.setRenderer(renderer);
         rootView.addView(xServerView);
@@ -740,6 +743,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (!drawerLayout.isDrawerOpen(GravityCompat.START)) drawerLayout.openDrawer(GravityCompat.START);
         });
         rootView.addView(touchpadView);
+        if (forceFs) touchpadView.postDelayed(touchpadView::refreshXform, 150);
 
         inputControlsView = new InputControlsView(this);
         inputControlsView.setOverlayOpacity(preferences.getFloat("overlay_opacity", InputControlsView.DEFAULT_OVERLAY_OPACITY));

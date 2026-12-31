@@ -25,6 +25,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
     private static final short MAX_TWO_FINGERS_SCROLL_DISTANCE = 350;
     public static final byte MAX_TAP_TRAVEL_DISTANCE = 10;
     public static final short MAX_TAP_MILLISECONDS = 200;
+    static final long TAP_CLICK_HOLD_MS = 85L;
     public static final float CURSOR_ACCELERATION = 1.5f;
     public static final byte CURSOR_ACCELERATION_THRESHOLD = 6;
     private final Finger[] fingers = new Finger[MAX_FINGERS];
@@ -136,16 +137,31 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
         updateXform(w, h, xServer.screenInfo.width, xServer.screenInfo.height);
     }
 
+    static float[] computeFullscreenScale(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
+        if (outerWidth <= 0 || outerHeight <= 0) return new float[]{1.0f, 1.0f};
+        return new float[]{(float)innerWidth / outerWidth, (float)innerHeight / outerHeight};
+    }
+
+    public void refreshXform() {
+        int w = getWidth() > 0 ? getWidth() : AppUtils.getScreenWidth();
+        int h = getHeight() > 0 ? getHeight() : AppUtils.getScreenHeight();
+        updateXform(w, h, xServer.screenInfo.width, xServer.screenInfo.height);
+    }
+
     private void updateXform(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
         ViewTransformation viewTransformation = new ViewTransformation();
         viewTransformation.update(outerWidth, outerHeight, innerWidth, innerHeight);
 
-        float invAspect = 1.0f / viewTransformation.aspect;
-        if (!xServer.getRenderer().isFullscreen()) {
+        if (xServer.getRenderer() != null && xServer.getRenderer().isFullscreen()) {
+            // Independent X/Y scaling matches stretched fullscreen on 20:9 displays (e.g. Redmi Turbo 3).
+            float[] scale = computeFullscreenScale(outerWidth, outerHeight, innerWidth, innerHeight);
+            XForm.makeScale(xform, scale[0], scale[1]);
+        }
+        else {
+            float invAspect = 1.0f / viewTransformation.aspect;
             XForm.makeTranslation(xform, -viewTransformation.viewOffsetX, -viewTransformation.viewOffsetY);
             XForm.scale(xform, invAspect, invAspect);
         }
-        else XForm.makeScale(xform, invAspect, invAspect);
     }
 
     private class Finger {
@@ -387,7 +403,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             postDelayed(() -> {
                 xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_LEFT);
                 fingerPointerButtonLeft = null;
-            }, 30);
+            }, TAP_CLICK_HOLD_MS);
         }
     }
 
@@ -396,7 +412,7 @@ public class TouchpadView extends View implements View.OnCapturedPointerListener
             postDelayed(() -> {
                 xServer.injectPointerButtonRelease(Pointer.Button.BUTTON_RIGHT);
                 fingerPointerButtonRight = null;
-            }, 30);
+            }, TAP_CLICK_HOLD_MS);
         }
     }
 

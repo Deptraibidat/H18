@@ -85,7 +85,9 @@ object PcRuntimeLauncher {
             "exec_args" to config.execArgs,
             "force_fullscreen" to config.forceFullscreen,
             "extra_env_vars" to config.extraEnvVarsJson,
-            "control_profile_id" to config.controlProfileId
+            "control_profile_id" to config.controlProfileId,
+            "fps_limit" to config.fpsLimit,
+            "hud_mode" to config.hudMode
         )
 
         return LaunchIntentPayload(

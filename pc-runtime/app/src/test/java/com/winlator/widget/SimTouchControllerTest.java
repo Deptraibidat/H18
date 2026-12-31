@@ -88,7 +88,7 @@ public class SimTouchControllerTest {
         sink.nowMs += 20;
         controller.onFingerUp(202, 151);
         assertNull(sink.holdTask);
-        assertEquals(30L, sink.releaseDelayMs);
+        assertEquals(SimTouchController.MIN_CLICK_HOLD_MS, sink.releaseDelayMs);
         assertEquals(Arrays.asList("move:200,150", "move:202,151", "press"), sink.log);
 
         sink.fireRelease();
@@ -110,7 +110,7 @@ public class SimTouchControllerTest {
         assertNull(sink.holdTask);
         assertEquals(Arrays.asList("move:100,100", "move:105,100", "move:100,100", "press", "move:110,100"), sink.log);
 
-        sink.nowMs += 50;
+        sink.nowMs += SimTouchController.MIN_CLICK_HOLD_MS + 15;
         controller.onFingerMove(140, 120);
         controller.onFingerUp(140, 120);
         assertNull(sink.releaseTask);
