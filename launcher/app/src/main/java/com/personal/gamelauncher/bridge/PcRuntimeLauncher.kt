@@ -29,7 +29,7 @@ data class LaunchIntentPayload(
 )
 
 object PcRuntimeLauncher {
-    const val PC_RUNTIME_PACKAGE = "com.personal.pcruntime"
+    const val PC_RUNTIME_PACKAGE = "com.winlator"
     const val PC_RUNTIME_LAUNCH_ACTIVITY = "com.personal.pcruntime.GameLaunchActivity"
     const val ACTION_LAUNCH_GAME = "com.personal.pcruntime.ACTION_LAUNCH_GAME"
     const val BRIDGE_AUTHORITY = "com.personal.gamelauncher.bridge"

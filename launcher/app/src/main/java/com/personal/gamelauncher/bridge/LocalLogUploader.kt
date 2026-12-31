@@ -101,7 +101,7 @@ object LocalLogUploader {
         sb.appendLine("Android         : ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         sb.appendLine("ABIs            : ${Build.SUPPORTED_ABIS.joinToString(",")}")
         sb.appendLine("PAGESIZE        : $pageSize")
-        sb.appendLine("GameLauncher    : v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE}, appLock=${BuildConfig.APP_LOCK_ENABLED})")
+        sb.appendLine("GameLauncher    : v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
         sb.appendLine("PCRuntime       : installed=${pcStatus.installed} v${pcStatus.versionName ?: "?"} (code ${pcStatus.versionCode})")
         sb.appendLine("AllFilesAccess  : $allFiles")
         sb.appendLine()

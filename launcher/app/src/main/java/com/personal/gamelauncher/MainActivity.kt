@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,16 +35,12 @@ import com.personal.gamelauncher.data.SaveBackupInfo
 import com.personal.gamelauncher.data.SaveBackupManager
 import com.personal.gamelauncher.importer.EngineDetector
 import com.personal.gamelauncher.importer.ImportForegroundService
-import com.personal.gamelauncher.security.IntegrityReport
-import com.personal.gamelauncher.security.NativeSecurityGuard
-import com.personal.gamelauncher.ui.AppLockScreen
 import com.personal.gamelauncher.ui.CrashRecoveryDialog
 import com.personal.gamelauncher.ui.CrashReportUi
 import com.personal.gamelauncher.ui.GameConfigScreen
 import com.personal.gamelauncher.ui.GameLauncherTheme
 import com.personal.gamelauncher.ui.LibraryScreen
 import com.personal.gamelauncher.ui.LogViewerScreen
-import com.personal.gamelauncher.ui.TamperBlockedScreen
 import com.personal.gamelauncher.ui.UpdateScreen
 import com.personal.gamelauncher.updater.GitHubUpdater
 import com.personal.gamelauncher.updater.UpdateManifestParser
@@ -62,14 +57,9 @@ class MainActivity : ComponentActivity() {
     private var pcRuntimeStatusState = mutableStateOf(PcRuntimeStatus(installed = false))
     private var hasAllFilesAccessState = mutableStateOf(false)
     private var navToLogsTrigger = mutableStateOf<String?>(null)
-    private var integrityState = mutableStateOf(IntegrityReport(ok = true, flags = 0, details = emptyList()))
-    private var appLockEnabledState = mutableStateOf(false)
-    private var unlockedState = mutableStateOf(false)
     private var autoCheckStarted = false
     private var launchedSessionId: String? = null
     private var launchedGameId: String? = null
-
-    private val lockPrefs by lazy { getSharedPreferences("applock_state", MODE_PRIVATE) }
 
     private val requestNotifPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -137,61 +127,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshSystemStates()
-
-        val integrity = NativeSecurityGuard.checkIntegrity(this)
-        integrityState.value = integrity
-        val lockEnabled = NativeSecurityGuard.isAppLockEnabled()
-        appLockEnabledState.value = lockEnabled
-        unlockedState.value = !lockEnabled
-        applySecureFlag(locked = !integrity.ok || (lockEnabled && !unlockedState.value))
-
-        if (integrity.ok && unlockedState.value) {
-            maybeRunAutoUpdateCheck()
-        }
+        maybeRunAutoUpdateCheck()
 
         setContent {
             GameLauncherTheme {
-                val curIntegrity by integrityState
-                val lockEnabledUi by appLockEnabledState
-                val unlocked by unlockedState
-
-                if (!curIntegrity.ok) {
-                    TamperBlockedScreen(
-                        report = curIntegrity,
-                        onExit = { finishAffinity() }
-                    )
-                    return@GameLauncherTheme
-                }
-
-                if (lockEnabledUi && !unlocked) {
-                    AppLockScreen(
-                        initialFailedAttempts = lockPrefs.getInt("failed_attempts", 0),
-                        initialLockoutUntilMs = lockPrefs.getLong("lockout_until_ms", 0L),
-                        onVerify = { chars ->
-                            withContext(Dispatchers.Default) {
-                                NativeSecurityGuard.verifyPassphrase(chars)
-                            }
-                        },
-                        onFailedAttempt = { attempts, untilMs ->
-                            lockPrefs.edit()
-                                .putInt("failed_attempts", attempts)
-                                .putLong("lockout_until_ms", untilMs)
-                                .apply()
-                        },
-                        onUnlocked = {
-                            lockPrefs.edit()
-                                .remove("failed_attempts")
-                                .remove("lockout_until_ms")
-                                .apply()
-                            unlockedState.value = true
-                            applySecureFlag(locked = false)
-                            maybeRunAutoUpdateCheck()
-                        },
-                        onExit = { finishAffinity() }
-                    )
-                    return@GameLauncherTheme
-                }
-
                 val navController = rememberNavController()
                 val scope = rememberCoroutineScope()
 
@@ -231,11 +170,6 @@ class MainActivity : ComponentActivity() {
                             onOpenConfig = { game -> navController.navigate("config/${game.id}") },
                             onOpenLogs = { navController.navigate("logs") },
                             onOpenUpdater = { navController.navigate("updater") },
-                            showLockAction = lockEnabledUi,
-                            onLockNow = {
-                                unlockedState.value = false
-                                applySecureFlag(locked = true)
-                            },
                             onDeleteGame = { game, deleteFiles ->
                                 scope.launch { repo.deleteGame(game, deleteFiles) }
                             }
@@ -337,10 +271,6 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshSystemStates()
 
-        val integrity = NativeSecurityGuard.checkIntegrity(this)
-        integrityState.value = integrity
-        applySecureFlag(locked = !integrity.ok || (appLockEnabledState.value && !unlockedState.value))
-
         // Detect sessions where PCRuntime was killed by Android/HyperOS without returning a result.
         if (launchedSessionId == null) {
             val orphan = PcRuntimeLauncher.consumeActiveSession(this)
@@ -389,17 +319,6 @@ class MainActivity : ComponentActivity() {
                     Toast.LENGTH_LONG
                 ).show()
             }
-        }
-    }
-
-    private fun applySecureFlag(locked: Boolean) {
-        if (locked) {
-            window.setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE
-            )
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 

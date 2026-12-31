@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -80,8 +79,6 @@ fun LibraryScreen(
     onOpenConfig: (GameEntity) -> Unit,
     onOpenLogs: (String?) -> Unit,
     onOpenUpdater: () -> Unit,
-    showLockAction: Boolean = false,
-    onLockNow: () -> Unit = {},
     onDeleteGame: (GameEntity, Boolean) -> Unit
 ) {
     var showAddSheet by remember { mutableStateOf(false) }
@@ -117,11 +114,6 @@ fun LibraryScreen(
                     }
                 },
                 actions = {
-                    if (showLockAction) {
-                        IconButton(onClick = onLockNow) {
-                            Icon(Icons.Default.Lock, contentDescription = "Khóa app")
-                        }
-                    }
                     IconButton(onClick = onOpenUpdater) {
                         Icon(Icons.Default.SystemUpdate, contentDescription = "Cập nhật")
                     }

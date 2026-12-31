@@ -1,10 +1,6 @@
 # JNI bridges (must retain exact class/method signatures for C++ lookup)
 -keep class com.personal.gamelauncher.importer.LibArchiveBridge { *; }
 -keep class com.personal.gamelauncher.importer.LibArchiveCallback { *; }
--keep class com.personal.gamelauncher.security.NativeSecurityGuard {
-    native <methods>;
-    public static boolean isAppLockEnabled();
-}
 
 # Android entrypoints referenced from AndroidManifest.xml
 -keep class com.personal.gamelauncher.GameLauncherApp
