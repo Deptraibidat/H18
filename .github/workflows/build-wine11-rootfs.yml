@@ -1,0 +1,236 @@
+name: Build Wine 11.23 Rootfs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-wine11:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Wine 11.23 WoW64 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl ca-certificates python3 \
+            gcc-mingw-w64-x86-64 gcc-mingw-w64-i686 \
+            flex bison pkg-config zstd xz-utils bzip2 binutils \
+            libx11-dev libxext-dev libxi-dev libxrandr-dev libxrender-dev \
+            libxfixes-dev libxcursor-dev libxcomposite-dev libxxf86vm-dev \
+            libasound2-dev libpulse-dev libvulkan-dev \
+            libfreetype-dev libfontconfig1-dev libgnutls28-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+
+      - name: Download official upstream Wine 11.23 source (LGPL-2.1)
+        run: |
+          mkdir -p /tmp/wine_src
+          cd /tmp/wine_src
+          if curl -fL --retry 3 -o wine-11.23.tar.xz https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz; then
+            tar -xf wine-11.23.tar.xz
+          else
+            echo "Fallback to WineHQ GitLab archive..."
+            curl -fL --retry 3 -o wine-11.23.tar.bz2 https://gitlab.winehq.org/wine/wine/-/archive/wine-11.23/wine-wine-11.23.tar.bz2
+            tar -xf wine-11.23.tar.bz2
+          fi
+          SRC_DIR=$(find /tmp/wine_src -maxdepth 1 -type d -name 'wine*' | head -n 1)
+          echo "WINE_SRC=$SRC_DIR" >> "$GITHUB_ENV"
+          ls -la "$SRC_DIR/server/request.c" "$SRC_DIR/dlls/ntdll/unix/server.c"
+
+      - name: Patch Android non-root /tmp (TMPDIR) paths
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+
+          src = pathlib.Path(os.environ["WINE_SRC"])
+
+          # 1. server/request.c
+          req_path = src / "server/request.c"
+          req = req_path.read_text(encoding="utf-8")
+          old_req = '    if (asprintf( &base_dir, "/tmp/.wine-%u", getuid() ) == -1)'
+          new_req = (
+              '    const char *h18_tmpdir = getenv( "TMPDIR" );\n'
+              '    if (!h18_tmpdir || !*h18_tmpdir) h18_tmpdir = "/data/data/com.winlator/files/rootfs/tmp";\n'
+              '    if (asprintf( &base_dir, "%s/.wine-%u", h18_tmpdir, getuid() ) == -1)'
+          )
+          assert req.count(old_req) == 1, f"Expected 1 match in server/request.c, got {req.count(old_req)}"
+          req_path.write_text(req.replace(old_req, new_req, 1), encoding="utf-8")
+
+          # 2. dlls/ntdll/unix/server.c
+          srv_path = src / "dlls/ntdll/unix/server.c"
+          srv = srv_path.read_text(encoding="utf-8")
+          old_srv = '    asprintf( &dir, "/tmp/.wine-%u/server-%llx-%llx", getuid(), (unsigned long long)dev, (unsigned long long)ino );'
+          new_srv = (
+              '    const char *h18_tmpdir = getenv( "TMPDIR" );\n'
+              '    if (!h18_tmpdir || !*h18_tmpdir) h18_tmpdir = "/data/data/com.winlator/files/rootfs/tmp";\n'
+              '    asprintf( &dir, "%s/.wine-%u/server-%llx-%llx", h18_tmpdir, getuid(), (unsigned long long)dev, (unsigned long long)ino );'
+          )
+          assert srv.count(old_srv) == 1, f"Expected 1 match in dlls/ntdll/unix/server.c, got {srv.count(old_srv)}"
+          srv_path.write_text(srv.replace(old_srv, new_srv, 1), encoding="utf-8")
+
+          print("Successfully patched server/request.c and dlls/ntdll/unix/server.c")
+          PY
+
+      - name: Configure and compile Wine 11.23 (WoW64 i386+x86_64)
+        run: |
+          mkdir -p /tmp/wine_build /tmp/wine_stage
+          cd /tmp/wine_build
+          "$WINE_SRC/configure" \
+            --prefix=/data/data/com.winlator/files/rootfs/opt/wine \
+            --enable-archs=i386,x86_64 \
+            --with-x --with-vulkan --with-alsa --with-pulse \
+            --with-freetype --with-fontconfig --with-gnutls --with-gstreamer \
+            --without-wayland --without-ffmpeg --without-udev --without-dbus \
+            --without-cups --without-sane --without-gphoto --without-v4l2 \
+            --without-pcap --without-pcsclite --without-usb --without-krb5 \
+            --without-gssapi --without-ldap --without-netapi --without-capi \
+            --without-oss --without-sdl --without-opencl --without-unwind \
+            --disable-tests
+          make -j"$(nproc)"
+          make DESTDIR=/tmp/wine_stage install
+
+      - name: Strip dev files and binaries
+        run: |
+          WINE_OUT="/tmp/wine_stage/data/data/com.winlator/files/rootfs/opt/wine"
+          echo "WINE_OUT=$WINE_OUT" >> "$GITHUB_ENV"
+          rm -rf "$WINE_OUT/include" "$WINE_OUT/share/man"
+          find "$WINE_OUT/lib/wine" -type f \( -name '*.a' -o -name '*.def' \) -delete
+          for b in widl winebuild winegcc wineg++ winecpp winemaker wmc wrc winedump function_grep.pl; do
+            rm -f "$WINE_OUT/bin/$b"
+          done
+          strip --strip-unneeded "$WINE_OUT/bin/wine" "$WINE_OUT/bin/wineserver" "$WINE_OUT/lib/wine/x86_64-unix/"*.so 2>/dev/null || true
+          find "$WINE_OUT/lib/wine/x86_64-windows" -type f \( -name '*.dll' -o -name '*.exe' -o -name '*.sys' -o -name '*.cpl' -o -name '*.ocx' -o -name '*.drv' \) \
+            -exec x86_64-w64-mingw32-strip --strip-unneeded {} + 2>/dev/null || true
+          find "$WINE_OUT/lib/wine/i386-windows" -type f \( -name '*.dll' -o -name '*.exe' -o -name '*.sys' -o -name '*.cpl' -o -name '*.ocx' -o -name '*.drv' \) \
+            -exec i686-w64-mingw32-strip --strip-unneeded {} + 2>/dev/null || true
+          du -sh "$WINE_OUT"
+
+      - name: Verify compatibility and repack rootfs-wine11.23.tzst
+        run: |
+          set -euo pipefail
+          WORK=/tmp/rootfs_work
+          REPORT="$GITHUB_WORKSPACE/wine11-verify.txt"
+          rm -rf "$WORK"
+          mkdir -p "$WORK"
+          tar --zstd -xpf "$GITHUB_WORKSPACE/pc-runtime/app/src/main/assets/rootfs.tzst" -C "$WORK"
+
+          {
+            echo "=== WINE VERSION ==="
+            "$WINE_OUT/bin/wine" --version
+            echo "=== HOST GLIBC IN ROOTFS ==="
+            ldd --version | head -n 1
+          } | tee "$REPORT"
+
+          # Verify NEEDED libraries, GLIBC versions, EnableMouseInPointer, and TMPDIR patch
+          python3 - "$WINE_OUT" "$WORK" "$REPORT" <<'PY'
+          import os, pathlib, re, subprocess, sys
+
+          wine_out = pathlib.Path(sys.argv[1])
+          work = pathlib.Path(sys.argv[2])
+          report_path = pathlib.Path(sys.argv[3])
+
+          unix_dir = wine_out / "lib/wine/x86_64-unix"
+          rootfs_usr_lib = work / "usr/lib"
+          rootfs_x64_lib = work / "usr/lib/x86_64-linux-gnu"
+
+          allowed_box64_wrapped = {
+              "libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1",
+              "libgcc_s.so.1", "libstdc++.so.6", "libX11.so.6", "libXext.so.6",
+              "libasound.so.2", "libpulse.so.0", "libglib-2.0.so.0", "libgobject-2.0.so.0",
+              "libgstaudio-1.0.so.0", "libgstreamer-1.0.so.0", "libgsttag-1.0.so.0",
+              "libgstvideo-1.0.so.0", "libgnutls.so.30", "libfontconfig.so.1",
+              "libfreetype.so.6", "libvulkan.so.1", "libz.so.1",
+              "ntdll.so", "win32u.so",
+          }
+
+          forbidden_prefixes = ("libavcodec", "libavformat", "libavutil", "libudev", "libdbus", "libwayland")
+
+          needed_all = set()
+          max_glibc = (0, 0)
+          elf_targets = [wine_out / "bin/wine", wine_out / "bin/wineserver"] + sorted(unix_dir.glob("*.so"))
+
+          for elf in elf_targets:
+              if not elf.is_file():
+                  continue
+              out = subprocess.check_output(["readelf", "-d", str(elf)], text=True, errors="ignore")
+              for m in re.finditer(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]", out):
+                  needed_all.add(m.group(1))
+              vout = subprocess.check_output(["readelf", "-V", str(elf)], text=True, errors="ignore")
+              for m in re.finditer(r"GLIBC_(\d+)\.(\d+)", vout):
+                  ver = (int(m.group(1)), int(m.group(2)))
+                  if ver > max_glibc:
+                      max_glibc = ver
+
+          missing = []
+          forbidden = []
+          for lib in sorted(needed_all):
+              if any(lib.startswith(p) for p in forbidden_prefixes):
+                  forbidden.append(lib)
+              in_rootfs = (
+                  (rootfs_usr_lib / lib).exists()
+                  or (rootfs_x64_lib / lib).exists()
+                  or (unix_dir / lib).exists()
+                  or lib in allowed_box64_wrapped
+              )
+              if not in_rootfs:
+                  missing.append(lib)
+
+          def get_strings(path: pathlib.Path) -> str:
+              return subprocess.check_output(["strings", str(path)], text=True, errors="ignore")
+
+          win32u_s = get_strings(unix_dir / "win32u.so")
+          has_enable_mip = "NtUserEnableMouseInPointer" in win32u_s
+          has_enable_stub = "enable %u stub!" in win32u_s
+          has_wm_pointer = "WM_POINTERDOWN" in win32u_s and "WM_POINTERUPDATE" in win32u_s
+
+          srv_s = get_strings(wine_out / "bin/wineserver")
+          ntdll_s = get_strings(unix_dir / "ntdll.so")
+          srv_tmp_ok = "TMPDIR" in srv_s and "/data/data/com.winlator/files/rootfs/tmp" in srv_s
+          ntdll_tmp_ok = "TMPDIR" in ntdll_s and "/data/data/com.winlator/files/rootfs/tmp" in ntdll_s
+
+          lines = [
+              "=== NEEDED LIBS ===",
+              *sorted(needed_all),
+              f"=== MAX GLIBC: {max_glibc[0]}.{max_glibc[1]} ===",
+              f"FORBIDDEN_LIBS={forbidden}",
+              f"MISSING_LIBS={missing}",
+              f"WIN32U_HAS_ENABLE_MIP={has_enable_mip}",
+              f"WIN32U_HAS_ENABLE_STUB={has_enable_stub}",
+              f"WIN32U_HAS_WM_POINTER={has_wm_pointer}",
+              f"WINESERVER_TMPDIR_PATCH={srv_tmp_ok}",
+              f"NTDLL_TMPDIR_PATCH={ntdll_tmp_ok}",
+          ]
+          text = "\n".join(lines) + "\n"
+          print(text)
+          with report_path.open("a", encoding="utf-8") as f:
+              f.write(text)
+
+          assert max_glibc <= (2, 39), f"GLIBC too new: {max_glibc}"
+          assert not forbidden, f"Forbidden desktop libs linked: {forbidden}"
+          assert not missing, f"Unexpected missing libs: {missing}"
+          assert has_enable_mip and not has_enable_stub and has_wm_pointer, "win32u.so EnableMouseInPointer check failed"
+          assert srv_tmp_ok and ntdll_tmp_ok, "TMPDIR patch check failed"
+          PY
+
+          # Preserve opt/wine replacement cleanly on ext4
+          rm -rf "$WORK/opt/wine"
+          mv "$WINE_OUT" "$WORK/opt/wine"
+          # Ensure bin/wine64 is not required (WoW64 uses bin/wine)
+          ls -la "$WORK/opt/wine/bin" | tee -a "$REPORT"
+
+          tar -C "$WORK" -cf - . | zstd -19 -T0 -o "$GITHUB_WORKSPACE/rootfs-wine11.23.tzst"
+          ls -lh "$GITHUB_WORKSPACE/rootfs-wine11.23.tzst" | tee -a "$REPORT"
+
+      - name: Upload Wine 11.23 rootfs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-wine11.23
+          path: |
+            rootfs-wine11.23.tzst
+            wine11-verify.txt
+          retention-days: 7
