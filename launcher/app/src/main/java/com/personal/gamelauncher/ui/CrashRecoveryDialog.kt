@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.personal.gamelauncher.data.GameConfigEntity
 
 data class CrashReportUi(
+    val sessionId: String,
     val gameId: String,
     val gameTitle: String,
     val exitCode: Int,
@@ -32,6 +33,7 @@ fun CrashRecoveryDialog(
     report: CrashReportUi,
     onApplyFix: (GameConfigEntity) -> Unit,
     onOpenLogs: () -> Unit,
+    onSendLogToPc: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val cfg = report.currentConfig
@@ -75,6 +77,11 @@ fun CrashRecoveryDialog(
                     onClick = { onApplyFix(cfg.copy(graphicsDriver = altDriver)) },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Đổi driver sang ${altDriver.uppercase()}") }
+
+                Button(
+                    onClick = onSendLogToPc,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Gửi log lên PC để kiểm tra") }
             }
         },
         confirmButton = {

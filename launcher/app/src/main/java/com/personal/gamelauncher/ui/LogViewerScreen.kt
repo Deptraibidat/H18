@@ -22,8 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,8 +33,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -40,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,8 +53,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.gamelauncher.bridge.LocalLogUploader
+import com.personal.gamelauncher.data.GameConfigEntity
 import com.personal.gamelauncher.data.GameEntity
 import com.personal.gamelauncher.data.RunSessionLogEntity
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,12 +68,18 @@ import java.util.Locale
 fun LogViewerScreen(
     logs: List<RunSessionLogEntity>,
     gamesMap: Map<String, GameEntity>,
+    configsMap: Map<String, GameConfigEntity> = emptyMap(),
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedSession by remember(logs) { mutableStateOf(logs.firstOrNull()) }
     var search by remember { mutableStateOf("") }
     var errorsOnly by remember { mutableStateOf(false) }
+    var serverUrl by remember { mutableStateOf(LocalLogUploader.getServerUrl(context)) }
+    var autoUpload by remember { mutableStateOf(LocalLogUploader.isAutoUploadOnCrash(context)) }
+    var uploadStatus by remember { mutableStateOf<String?>(null) }
+    var uploading by remember { mutableStateOf(false) }
 
     val fullText = remember(selectedSession) {
         val file = selectedSession?.let { File(it.logFilePath) }
@@ -129,6 +143,75 @@ fun LogViewerScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = serverUrl,
+                            onValueChange = {
+                                serverUrl = it
+                                LocalLogUploader.setServerUrl(context, it)
+                            },
+                            label = { Text("Log Server (PC LAN)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Tự gửi", style = MaterialTheme.typography.labelSmall)
+                            Spacer(Modifier.width(4.dp))
+                            Switch(
+                                checked = autoUpload,
+                                onCheckedChange = {
+                                    autoUpload = it
+                                    LocalLogUploader.setAutoUploadOnCrash(context, it)
+                                }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = !uploading,
+                            onClick = {
+                                uploading = true
+                                uploadStatus = "Đang kiểm tra kết nối..."
+                                scope.launch {
+                                    val res = LocalLogUploader.testConnection(serverUrl)
+                                    uploadStatus = res.getOrElse { "Lỗi: ${it.message}" }
+                                    uploading = false
+                                }
+                            }
+                        ) { Text("Test") }
+                        Button(
+                            enabled = !uploading,
+                            onClick = {
+                                uploading = true
+                                uploadStatus = "Đang gửi log lên PC..."
+                                scope.launch {
+                                    val game = selectedSession?.let { gamesMap[it.gameId] }
+                                    val cfg = selectedSession?.let { configsMap[it.gameId] }
+                                    val bundle = LocalLogUploader.buildDiagnosticBundle(
+                                        context, selectedSession, game, cfg, fullText
+                                    )
+                                    val res = LocalLogUploader.uploadLog(serverUrl, bundle)
+                                    uploadStatus = res.getOrElse { "Gửi lỗi: ${it.message}" }
+                                    uploading = false
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.CloudUpload, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Gửi log lên PC")
+                        }
+                    }
+                    if (!uploadStatus.isNullOrBlank()) {
+                        Text(uploadStatus ?: "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+            }
+
             if (logs.isEmpty()) {
                 Text(
                     "Chưa có phiên chạy nào được ghi lại.",

@@ -1,5 +1,6 @@
 package com.personal.pcruntime;
 
+import com.winlator.core.StringUtils;
 import org.junit.Test;
 
 import java.util.Map;
@@ -49,5 +50,14 @@ public class UnityPresetProviderTest {
         assertEquals("1", env.get("BOX64_DYNAREC_BIGBLOCK"));
         assertEquals("noconform", env.get("TU_DEBUG"));
         assertTrue(env.containsKey("BOX64_DYNAREC_SAFEFLAGS"));
+    }
+
+    @Test
+    public void testDesktopExecLinePreservesDosBackslashesAndSpaces() {
+        String dosPath = "G:\\My Game\\Sub\\Game.exe";
+        String execLine = AutoContainerManager.buildDesktopExecLine(dosPath);
+        String afterWine = execLine.substring(execLine.lastIndexOf("wine ") + 4);
+        String roundTripped = StringUtils.unescapeDOSPath(afterWine);
+        assertEquals(dosPath, roundTripped);
     }
 }

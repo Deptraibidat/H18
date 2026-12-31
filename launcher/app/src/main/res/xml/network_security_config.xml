@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Permits HTTP exclusively for local PC LAN log server (enforced RFC-1918 in LocalLogUploader.kt).
+         GitHubUpdater strictly enforces HTTPS in code. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

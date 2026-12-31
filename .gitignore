@@ -27,4 +27,5 @@ dist/
 # User game data, saves, and logs
 docs/test-logs/*.log
 docs/test-logs/*.txt
+docs/test-logs/live/
 *.save

@@ -10,6 +10,8 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
+import android.system.Os;
+import android.system.OsConstants;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -286,12 +288,41 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         setupUI();
 
         Executors.newSingleThreadExecutor().execute(() -> {
-            if (!isGenerateWineprefix()) {
-                setupWineSystemFiles();
-                extractGraphicsDriverFiles();
-                changeWineAudioDriver();
+            try {
+                if (logBridge != null) {
+                    long pageSize = 0L;
+                    try { pageSize = Os.sysconf(OsConstants._SC_PAGESIZE); } catch (Throwable ignored) {}
+                    logBridge.call("INFO: PAGESIZE=" + pageSize
+                            + " | containerId=" + (container != null ? container.id : -1)
+                            + " | shortcutPath=" + (shortcut != null ? shortcut.path : "(null)")
+                            + " | wine=" + (wineInfo != null ? wineInfo.identifier() : "(null)"));
+                }
+                if (!isGenerateWineprefix()) {
+                    setupWineSystemFiles();
+                    extractGraphicsDriverFiles();
+                    changeWineAudioDriver();
+                }
+                setupXEnvironment();
+            } catch (Throwable t) {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                t.printStackTrace(new java.io.PrintWriter(sw));
+                String summary = t.getClass().getSimpleName() + ": " + t.getMessage();
+                if (logBridge != null) {
+                    logBridge.call("FATAL: Startup exception: " + summary);
+                    logBridge.call(sw.toString());
+                }
+                if (launchFromLauncher) {
+                    runOnUiThread(() -> {
+                        preloaderDialog.close();
+                        exitWithStatus(10, summary);
+                    });
+                } else {
+                    runOnUiThread(() -> {
+                        preloaderDialog.close();
+                        finish();
+                    });
+                }
             }
-            setupXEnvironment();
         });
     }
 
@@ -474,6 +505,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     }
 
     private void exitWithStatus(int status) {
+        exitWithStatus(status, null);
+    }
+
+    private void exitWithStatus(int status, @Nullable String explicitSummary) {
         if (resultDelivered) return;
         resultDelivered = true;
         lastExitCode = status;
@@ -494,8 +529,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         resultIntent.putExtra("exit_code", status);
         resultIntent.putExtra("crashed", status != 0);
         resultIntent.putExtra("duration_ms", durationMs);
-        if (logBridge != null && logBridge.getErrorSummary() != null) {
-            resultIntent.putExtra("error_summary", logBridge.getErrorSummary());
+        String summary = (explicitSummary != null && !explicitSummary.trim().isEmpty())
+                ? explicitSummary
+                : (logBridge != null ? logBridge.getErrorSummary() : null);
+        if (summary != null) {
+            resultIntent.putExtra("error_summary", summary);
         }
         setResult(Activity.RESULT_OK, resultIntent);
         finish();
@@ -644,6 +682,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             envVars.putAll(overrideEnvVars);
             overrideEnvVars = null;
         }
+        if (logBridge != null) {
+            logBridge.call("INFO: Starting XEnvironment"
+                    + " | graphicsDriver=" + java.util.Arrays.toString(graphicsDriver)
+                    + " | dxwrapper=" + dxwrapper
+                    + " | box64Preset=" + guestProgramLauncherComponent.getBox64Preset()
+                    + " | guestExecutable=" + guestProgramLauncherComponent.getGuestExecutable());
+        }
         environment.startEnvironmentComponents();
 
         winHandler.start();
@@ -706,8 +751,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (shortcut != null) {
             String controlsProfile = shortcut.getExtra("controlsProfile");
             if (!controlsProfile.isEmpty()) {
-                ControlsProfile profile = inputControlsManager.getProfile(Integer.parseInt(controlsProfile));
-                if (profile != null) showInputControls(profile);
+                try {
+                    ControlsProfile profile = inputControlsManager.getProfile(Integer.parseInt(controlsProfile));
+                    if (profile != null) showInputControls(profile);
+                } catch (NumberFormatException ignored) {
+                    // Non-numeric control_profile_id belongs to UnityControlsOverlay.
+                }
             }
         }
 

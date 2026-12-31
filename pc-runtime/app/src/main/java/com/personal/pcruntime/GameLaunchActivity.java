@@ -111,6 +111,16 @@ public class GameLaunchActivity extends AppCompatActivity {
                     });
                 } catch (Throwable t) {
                     Log.e(TAG, "Failed preparing auto-launch", t);
+                    Uri logUri = incoming.getParcelableExtra("log_uri");
+                    if (logUri != null) {
+                        LogBridge lb = new LogBridge(this, incoming.getStringExtra("game_id"), incoming.getStringExtra("game_name"));
+                        java.io.StringWriter sw = new java.io.StringWriter();
+                        t.printStackTrace(new java.io.PrintWriter(sw));
+                        lb.call("FATAL: AutoContainerManager.prepareLaunch failed");
+                        lb.call(sw.toString());
+                        lb.appendFooter(1, 0L);
+                        lb.flushToUri(this, logUri);
+                    }
                     runOnUiThread(() -> {
                         preloaderDialog.close();
                         finishWithError(1, t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());

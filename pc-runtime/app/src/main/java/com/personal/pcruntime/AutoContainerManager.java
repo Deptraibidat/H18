@@ -9,11 +9,13 @@ import com.winlator.container.Container;
 import com.winlator.container.ContainerManager;
 import com.winlator.container.DXWrappers;
 import com.winlator.container.GraphicsDrivers;
+import com.winlator.container.ShortcutCreator;
 import com.winlator.core.AppUtils;
 import com.winlator.core.DefaultVersion;
 import com.winlator.core.EnvVars;
 import com.winlator.core.FileUtils;
 import com.winlator.core.KeyValueSet;
+import com.winlator.core.StringUtils;
 import com.winlator.core.WineInfo;
 
 import org.json.JSONException;
@@ -133,6 +135,10 @@ public final class AutoContainerManager {
         return list == null || list.length == 0;
     }
 
+    public static String buildDesktopExecLine(String dosExePath) {
+        return "Exec=env wine " + ShortcutCreator.escapeDesktopExecPath(dosExePath);
+    }
+
     public static LaunchPlan prepareLaunch(Context context, Intent launchIntent) {
         String gameId = launchIntent.getStringExtra("game_id");
         String gameName = launchIntent.getStringExtra("game_name");
@@ -140,6 +146,22 @@ public final class AutoContainerManager {
         String workingDir = launchIntent.getStringExtra("working_dir");
         if (gameName == null || gameName.trim().isEmpty()) {
             gameName = FileUtils.getBasename(exePath != null ? exePath : "Game");
+        }
+
+        if (exePath == null || exePath.trim().isEmpty()) {
+            throw new IllegalArgumentException("exe_path is empty.");
+        }
+        File exeFile = new File(exePath);
+        File workDirFile = (workingDir != null && !workingDir.trim().isEmpty()) ? new File(workingDir) : exeFile.getParentFile();
+        if (!exeFile.isFile() || !exeFile.canRead() || (workDirFile != null && !workDirFile.isDirectory())) {
+            throw new IllegalStateException(
+                    "PCRuntime cannot access game file: " + exePath
+                            + " (exeExists=" + exeFile.exists()
+                            + ", isFile=" + exeFile.isFile()
+                            + ", canRead=" + exeFile.canRead()
+                            + ", dirExists=" + (workDirFile != null && workDirFile.exists())
+                            + ", dirIsDir=" + (workDirFile != null && workDirFile.isDirectory()) + ")"
+            );
         }
 
         Container container = ensureBaseContainer(context);
@@ -213,7 +235,7 @@ public final class AutoContainerManager {
         StringBuilder content = new StringBuilder();
         content.append("[Desktop Entry]\n");
         content.append("Name=").append(gameName).append('\n');
-        content.append("Exec=env wine ").append(dosExePath).append('\n');
+        content.append(buildDesktopExecLine(dosExePath)).append('\n');
         content.append("Type=Application\n");
         content.append("StartupWMClass=").append(FileUtils.getName(exePath)).append('\n');
         content.append("\n[Extra Data]\n");

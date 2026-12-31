@@ -27,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.personal.gamelauncher.bridge.LocalLogUploader
 import com.personal.gamelauncher.bridge.PcRuntimeLauncher
 import com.personal.gamelauncher.bridge.PcRuntimeStatus
 import com.personal.gamelauncher.data.GameConfigEntity
@@ -123,7 +124,10 @@ class MainActivity : ComponentActivity() {
                     val game = repo.getGame(gid)
                     val cfg = repo.getConfig(gid)
                     if (game != null && cfg != null) {
-                        pendingCrashReport.value = CrashReportUi(gid, game.title, exitCode, summary, cfg)
+                        pendingCrashReport.value = CrashReportUi(sid, gid, game.title, exitCode, summary, cfg)
+                        if (LocalLogUploader.isAutoUploadOnCrash(this@MainActivity)) {
+                            uploadCrashSessionToPc(sid, gid, showToast = true)
+                        }
                     }
                 }
             }
@@ -292,6 +296,7 @@ class MainActivity : ComponentActivity() {
                         LogViewerScreen(
                             logs = logs,
                             gamesMap = gamesMap,
+                            configsMap = configsMap,
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -317,6 +322,9 @@ class MainActivity : ComponentActivity() {
                         onOpenLogs = {
                             pendingCrashReport.value = null
                             navToLogsTrigger.value = "open"
+                        },
+                        onSendLogToPc = {
+                            uploadCrashSessionToPc(report.sessionId, report.gameId, showToast = true)
                         },
                         onDismiss = { pendingCrashReport.value = null }
                     )
@@ -351,14 +359,35 @@ class MainActivity : ComponentActivity() {
                     val cfg = repo.getConfig(gid)
                     if (game != null && cfg != null) {
                         pendingCrashReport.value = CrashReportUi(
+                            sid,
                             gid,
                             game.title,
                             -1,
                             "PCRuntime bị hệ thống đóng đột ngột.",
                             cfg
                         )
+                        if (LocalLogUploader.isAutoUploadOnCrash(this@MainActivity)) {
+                            uploadCrashSessionToPc(sid, gid, showToast = true)
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    private fun uploadCrashSessionToPc(sessionId: String, gameId: String, showToast: Boolean) {
+        lifecycleScope.launch {
+            val session = repo.getLog(sessionId)
+            val game = repo.getGame(gameId)
+            val cfg = repo.getConfig(gameId)
+            val bundle = LocalLogUploader.buildDiagnosticBundle(this@MainActivity, session, game, cfg, null)
+            val res = LocalLogUploader.uploadLog(LocalLogUploader.getServerUrl(this@MainActivity), bundle)
+            if (showToast) {
+                Toast.makeText(
+                    this@MainActivity,
+                    res.getOrElse { "Gửi log lỗi: ${it.message}" },
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

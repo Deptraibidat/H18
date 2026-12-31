@@ -81,8 +81,8 @@ android {
         applicationId = "com.personal.gamelauncher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.0.1"
 
         buildConfigField("boolean", "APP_LOCK_ENABLED", appLockEnabled.toString())
 

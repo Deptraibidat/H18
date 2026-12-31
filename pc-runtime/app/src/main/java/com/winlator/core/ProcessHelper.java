@@ -89,7 +89,13 @@ public abstract class ProcessHelper {
 
             if (terminationCallback != null) createWaitForThread(process, terminationCallback);
         }
-        catch (Exception e) {}
+        catch (Exception e) {
+            String msg = "ProcessHelper.exec FAILED for [" + command + "]: " + e.getClass().getSimpleName() + ": " + e.getMessage();
+            synchronized (debugCallbacks) {
+                for (Callback<String> callback : debugCallbacks) callback.call(msg);
+            }
+            if (terminationCallback != null) terminationCallback.call(-2);
+        }
         return pid;
     }
 
