@@ -38,7 +38,7 @@ jobs:
             curl -fL --retry 3 -o wine-11.23.tar.bz2 https://gitlab.winehq.org/wine/wine/-/archive/wine-11.23/wine-wine-11.23.tar.bz2
             tar -xf wine-11.23.tar.bz2
           fi
-          SRC_DIR=$(find /tmp/wine_src -maxdepth 1 -type d -name 'wine*' | head -n 1)
+          SRC_DIR=$(find /tmp/wine_src -mindepth 1 -maxdepth 1 -type d -name 'wine*' | head -n 1)
           echo "WINE_SRC=$SRC_DIR" >> "$GITHUB_ENV"
           ls -la "$SRC_DIR/server/request.c" "$SRC_DIR/dlls/ntdll/unix/server.c"
 
