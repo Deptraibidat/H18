@@ -1,0 +1,245 @@
+package com.personal.pcruntime;
+
+import android.content.Context;
+import android.content.Intent;
+import android.util.Log;
+
+import com.winlator.box64.Box64Preset;
+import com.winlator.container.Container;
+import com.winlator.container.ContainerManager;
+import com.winlator.container.DXWrappers;
+import com.winlator.container.GraphicsDrivers;
+import com.winlator.core.AppUtils;
+import com.winlator.core.DefaultVersion;
+import com.winlator.core.EnvVars;
+import com.winlator.core.FileUtils;
+import com.winlator.core.KeyValueSet;
+import com.winlator.core.WineInfo;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.util.Map;
+
+/**
+ * Automatically ensures a reusable base container (Container-1), maps the game folder
+ * to drive G:, isolates per-game save directories, and writes a dynamic .desktop shortcut
+ * matching the Launcher Intent extras so users never manually create containers.
+ */
+public final class AutoContainerManager {
+    private static final String TAG = "AutoContainerManager";
+
+    public static final class LaunchPlan {
+        public final int containerId;
+        public final String shortcutPath;
+        public final String gameId;
+        public final String gameName;
+
+        public LaunchPlan(int containerId, String shortcutPath, String gameId, String gameName) {
+            this.containerId = containerId;
+            this.shortcutPath = shortcutPath;
+            this.gameId = gameId;
+            this.gameName = gameName;
+        }
+    }
+
+    private AutoContainerManager() {}
+
+    public static String sanitizeId(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "default_game";
+        return raw.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
+    public static File getGameSaveRoot(Context context, String gameId) {
+        File root = new File(context.getFilesDir(), "game_saves/" + sanitizeId(gameId));
+        File localLow = new File(root, "LocalLow");
+        File myGames = new File(root, "MyGames");
+        if (!localLow.isDirectory()) localLow.mkdirs();
+        if (!myGames.isDirectory()) myGames.mkdirs();
+        return root;
+    }
+
+    public static Container ensureBaseContainer(Context context) {
+        ContainerManager manager = new ContainerManager(context);
+        if (!manager.getContainers().isEmpty()) {
+            Container c = manager.getContainerById(1);
+            if (c == null) c = manager.getContainers().get(0);
+            manager.activateContainer(c);
+            return c;
+        }
+
+        JSONObject data = new JSONObject();
+        try {
+            data.put("name", "AutoBase");
+            data.put("screenSize", "1280x720");
+            data.put("graphicsDriver", GraphicsDrivers.getDefaultDriver(context));
+            data.put("dxwrapper", DXWrappers.DXVK);
+            data.put("audioDriver", Container.DEFAULT_AUDIO_DRIVER);
+            data.put("wincomponents", Container.DEFAULT_WINCOMPONENTS);
+            data.put("drives", Container.DEFAULT_DRIVES);
+            data.put("wineVersion", WineInfo.MAIN_WINE_INFO.identifier());
+            data.put("box64Preset", Box64Preset.UNITY_MONO);
+        } catch (JSONException e) {
+            Log.e(TAG, "Failed constructing base container JSON", e);
+        }
+
+        Container created = manager.createContainer(data);
+        if (created != null) {
+            manager.activateContainer(created);
+        }
+        return created;
+    }
+
+    public static void bindGameSaves(Context context, Container container, String gameId) {
+        if (container == null) return;
+        File saveRoot = getGameSaveRoot(context, gameId);
+        File localLowTarget = new File(saveRoot, "LocalLow");
+        File myGamesTarget = new File(saveRoot, "MyGames");
+
+        File userDir = container.getUserDir();
+        replaceWithSymlink(new File(userDir, "AppData/LocalLow"), localLowTarget);
+        replaceWithSymlink(new File(userDir, "Documents/My Games"), myGamesTarget);
+    }
+
+    private static void replaceWithSymlink(File linkPath, File targetDir) {
+        if (!targetDir.isDirectory()) targetDir.mkdirs();
+        File parent = linkPath.getParentFile();
+        if (parent != null && !parent.isDirectory()) parent.mkdirs();
+
+        try {
+            if (linkPath.exists() || FileUtils.isSymlink(linkPath)) {
+                if (FileUtils.isSymlink(linkPath)) {
+                    linkPath.delete();
+                } else if (linkPath.isDirectory()) {
+                    // Migrate any existing files once so saves are never lost.
+                    File[] children = linkPath.listFiles();
+                    if (children != null && children.length > 0 && isDirEmpty(targetDir)) {
+                        FileUtils.copy(linkPath, targetDir);
+                    }
+                    FileUtils.delete(linkPath);
+                } else {
+                    linkPath.delete();
+                }
+            }
+            FileUtils.symlink(targetDir.getAbsolutePath(), linkPath.getAbsolutePath());
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed binding save symlink " + linkPath + " -> " + targetDir, t);
+        }
+    }
+
+    private static boolean isDirEmpty(File dir) {
+        File[] list = dir.listFiles();
+        return list == null || list.length == 0;
+    }
+
+    public static LaunchPlan prepareLaunch(Context context, Intent launchIntent) {
+        String gameId = launchIntent.getStringExtra("game_id");
+        String gameName = launchIntent.getStringExtra("game_name");
+        String exePath = launchIntent.getStringExtra("exe_path");
+        String workingDir = launchIntent.getStringExtra("working_dir");
+        if (gameName == null || gameName.trim().isEmpty()) {
+            gameName = FileUtils.getBasename(exePath != null ? exePath : "Game");
+        }
+
+        Container container = ensureBaseContainer(context);
+        if (container == null) {
+            throw new IllegalStateException("Failed to create or load base container.");
+        }
+
+        // Normalize drive mapping: preserve D: and E:, map game folder to G:
+        String cleanWorkDir = workingDir != null ? workingDir.replaceAll("/+$", "") : "";
+        String drives = "D:" + AppUtils.DIRECTORY_DOWNLOADS
+                + "E:" + AppUtils.INTERNAL_STORAGE
+                + (!cleanWorkDir.isEmpty() ? "G:" + cleanWorkDir : "");
+        container.setDrives(drives);
+        container.saveData();
+
+        bindGameSaves(context, container, gameId);
+
+        // Compute DOS path on drive G: whenever exePath resides inside workingDir
+        String dosExePath;
+        if (!cleanWorkDir.isEmpty() && exePath != null && exePath.startsWith(cleanWorkDir)) {
+            String rel = exePath.substring(cleanWorkDir.length()).replaceAll("^/+", "");
+            dosExePath = "G:\\" + rel.replace('/', '\\');
+        } else {
+            dosExePath = exePath != null ? exePath : "C:\\windows\\wfm.exe";
+        }
+
+        String resolution = nonEmpty(launchIntent.getStringExtra("resolution"), "1280x720");
+        String graphicsDriverExtra = nonEmpty(launchIntent.getStringExtra("graphics_driver"), "turnip").toLowerCase();
+        String graphicsDriver = graphicsDriverExtra.equals(GraphicsDrivers.VORTEK)
+                ? GraphicsDrivers.VORTEK + "," + GraphicsDrivers.DEFAULT_OPENGL_DRIVER
+                : GraphicsDrivers.TURNIP + "," + GraphicsDrivers.DEFAULT_OPENGL_DRIVER;
+
+        String dxWrapperExtra = nonEmpty(launchIntent.getStringExtra("dx_wrapper"), "dxvk").toLowerCase();
+        String dxvkVersion = nonEmpty(launchIntent.getStringExtra("dxvk_version"), DefaultVersion.MAJOR_DXVK);
+        String dxWrapper;
+        String dxWrapperConfig;
+        if (dxWrapperExtra.equals(DXWrappers.WINED3D)) {
+            dxWrapper = DXWrappers.WINED3D;
+            dxWrapperConfig = "version=" + DefaultVersion.WINED3D;
+        } else {
+            dxWrapper = DXWrappers.DXVK;
+            dxWrapperConfig = "version=" + dxvkVersion + "|version=" + DefaultVersion.VKD3D;
+        }
+
+        String box64Preset = nonEmpty(launchIntent.getStringExtra("box64_preset"), Box64Preset.UNITY_MONO);
+        String execArgs = launchIntent.getStringExtra("exec_args");
+        if (execArgs == null) execArgs = "";
+        boolean forceFullscreen = launchIntent.getBooleanExtra("force_fullscreen", true);
+        String controlProfileId = launchIntent.getStringExtra("control_profile_id");
+        String extraEnvJson = launchIntent.getStringExtra("extra_env_vars");
+        String customBox64Json = launchIntent.getStringExtra("box64_custom_env");
+
+        EnvVars envVars = new EnvVars();
+        if (extraEnvJson != null && !extraEnvJson.trim().isEmpty()) {
+            Map<String, String> parsed = UnityPresetProvider.parseFlatJsonMap(extraEnvJson);
+            for (Map.Entry<String, String> entry : parsed.entrySet()) {
+                envVars.put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (Box64Preset.CUSTOM.equalsIgnoreCase(box64Preset) && customBox64Json != null && !customBox64Json.trim().isEmpty()) {
+            Map<String, String> parsed = UnityPresetProvider.parseFlatJsonMap(customBox64Json);
+            for (Map.Entry<String, String> entry : parsed.entrySet()) {
+                envVars.put(entry.getKey(), entry.getValue());
+            }
+        }
+
+        File desktopDir = new File(container.getUserDir(), "Desktop");
+        if (!desktopDir.isDirectory()) desktopDir.mkdirs();
+        File shortcutFile = new File(desktopDir, ".auto_launch_" + sanitizeId(gameId) + ".desktop");
+
+        StringBuilder content = new StringBuilder();
+        content.append("[Desktop Entry]\n");
+        content.append("Name=").append(gameName).append('\n');
+        content.append("Exec=env wine ").append(dosExePath).append('\n');
+        content.append("Type=Application\n");
+        content.append("StartupWMClass=").append(FileUtils.getName(exePath)).append('\n');
+        content.append("\n[Extra Data]\n");
+        content.append("screenSize=").append(resolution).append('\n');
+        content.append("graphicsDriver=").append(graphicsDriver).append('\n');
+        content.append("dxwrapper=").append(dxWrapper).append('\n');
+        content.append("dxwrapperConfig=").append(dxWrapperConfig).append('\n');
+        content.append("box64Preset=").append(box64Preset).append('\n');
+        content.append("forceFullscreen=").append(forceFullscreen ? "1" : "0").append('\n');
+        if (!execArgs.trim().isEmpty()) {
+            content.append("execArgs=").append(execArgs.trim()).append('\n');
+        }
+        if (!envVars.isEmpty()) {
+            content.append("envVars=").append(envVars.toString()).append('\n');
+        }
+        if (controlProfileId != null && !controlProfileId.trim().isEmpty()) {
+            content.append("controlsProfile=").append(controlProfileId.trim()).append('\n');
+        }
+        // Keep a marker so XServerDisplayActivity recognizes auto-launch sessions cleanly.
+        content.append("autoLaunchGameId=").append(sanitizeId(gameId)).append('\n');
+
+        FileUtils.writeString(shortcutFile, content.toString());
+        return new LaunchPlan(container.id, shortcutFile.getAbsolutePath(), gameId, gameName);
+    }
+
+    private static String nonEmpty(String value, String fallback) {
+        return value != null && !value.trim().isEmpty() ? value.trim() : fallback;
+    }
+}

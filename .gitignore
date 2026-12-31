@@ -1,0 +1,28 @@
+# Personal signing secrets (NEVER commit)
+keys/
+*.jks
+*.keystore
+keystore.properties
+
+# Local build/env files
+local.properties
+.idea/
+*.iml
+/launcher/build/
+/launcher/app/build/
+/launcher/.gradle/
+/launcher/app/.cxx/
+/pc-runtime/build/
+/pc-runtime/app/build/
+/pc-runtime/.gradle/
+/pc-runtime/app/.cxx/
+
+# Release outputs & APKs
+dist/
+*.apk
+*.aab
+
+# User game data, saves, and logs
+docs/test-logs/*.log
+docs/test-logs/*.txt
+*.save

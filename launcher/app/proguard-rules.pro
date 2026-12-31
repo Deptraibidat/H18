@@ -1,0 +1,3 @@
+-keep class com.personal.gamelauncher.importer.LibArchiveBridge { *; }
+-keep class com.personal.gamelauncher.importer.LibArchiveCallback { *; }
+-keep class com.personal.gamelauncher.data.** { *; }
