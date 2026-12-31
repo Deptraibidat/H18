@@ -3,6 +3,8 @@ keys/
 *.jks
 *.keystore
 keystore.properties
+applock.properties
+*mapping.txt
 
 # Local build/env files
 local.properties

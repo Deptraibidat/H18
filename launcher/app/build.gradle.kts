@@ -1,4 +1,6 @@
 import java.util.Properties
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 plugins {
     id("com.android.application")
@@ -14,6 +16,45 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+fun hexToBytes(hex: String): ByteArray {
+    val clean = hex.trim().lowercase().replace(":", "")
+    require(clean.length % 2 == 0) { "Invalid hex length" }
+    return ByteArray(clean.length / 2) { i ->
+        clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+    }
+}
+
+fun bytesToHex(bytes: ByteArray): String =
+    bytes.joinToString("") { "%02x".format(it) }
+
+val appLockPropertiesFile = rootProject.file("../keys/applock.properties")
+var appLockEnabled = false
+var appLockHashHex = ""
+var appLockSaltHex = ""
+var appLockIters = 210000
+var expectedCertHex = ""
+
+if (appLockPropertiesFile.exists()) {
+    val props = Properties().apply {
+        appLockPropertiesFile.inputStream().use { load(it) }
+    }
+    val pw = props.getProperty("passphrase", "")
+    val salt = props.getProperty("saltHex", "").trim().lowercase()
+    val iters = props.getProperty("iterations", "210000").trim().toIntOrNull() ?: 210000
+    val cert = props.getProperty("expectedCertSha256", "").trim().lowercase().replace(":", "")
+    expectedCertHex = cert
+    if (pw.length >= 6 && salt.length >= 32) {
+        val spec = PBEKeySpec(pw.toCharArray(), hexToBytes(salt), iters, 256)
+        val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val derived = skf.generateSecret(spec).encoded
+        spec.clearPassword()
+        appLockEnabled = true
+        appLockHashHex = bytesToHex(derived)
+        appLockSaltHex = salt
+        appLockIters = iters
+    }
+}
+
 android {
     namespace = "com.personal.gamelauncher"
     compileSdk = 35
@@ -25,6 +66,8 @@ android {
         versionCode = 2
         versionName = "1.0.0"
 
+        buildConfigField("boolean", "APP_LOCK_ENABLED", appLockEnabled.toString())
+
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -32,7 +75,14 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++17", "-O2", "-fexceptions")
-                arguments += listOf("-DANDROID_STL=c++_shared")
+                arguments += listOf(
+                    "-DANDROID_STL=c++_shared",
+                    "-DAPP_LOCK_ENABLED=${if (appLockEnabled) "1" else "0"}",
+                    "-DAPP_LOCK_HASH_HEX=$appLockHashHex",
+                    "-DAPP_LOCK_SALT_HEX=$appLockSaltHex",
+                    "-DAPP_LOCK_ITERS=$appLockIters",
+                    "-DAPP_EXPECTED_CERT_HEX=$expectedCertHex"
+                )
             }
         }
     }
@@ -56,8 +106,8 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

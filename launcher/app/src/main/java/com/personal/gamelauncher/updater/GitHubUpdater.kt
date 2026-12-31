@@ -23,7 +23,7 @@ import javax.net.ssl.HttpsURLConnection
  * - Installs via PackageInstaller (system asks user confirmation; never silent).
  */
 object GitHubUpdater {
-    const val DEFAULT_REPO = "HieuNgx1942/H18"
+    const val DEFAULT_REPO = "Deptraibidat/H18"
     private const val PREFS = "updater_prefs"
     private const val KEY_REPO = "github_repo"
     private const val KEY_AUTO_CHECK = "auto_check_updates"

@@ -7,7 +7,7 @@
 #>
 param(
     [string]$Version = "1.0.0",
-    [string]$Repo = "HieuNgx1942/H18",
+    [string]$Repo = "Deptraibidat/H18",
     [string]$Notes = "Release v$Version",
     [switch]$SkipBuild,
     [switch]$Publish

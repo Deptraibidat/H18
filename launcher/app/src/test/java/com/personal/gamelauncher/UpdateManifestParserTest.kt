@@ -15,7 +15,7 @@ class UpdateManifestParserTest {
           "pcruntime": {
             "versionCode": 3,
             "versionName": "1.0.0",
-            "url": "https://github.com/HieuNgx1942/H18/releases/latest/download/PCRuntime-1.0.0.apk",
+            "url": "https://github.com/Deptraibidat/H18/releases/latest/download/PCRuntime-1.0.0.apk",
             "size": 144000000,
             "sha256": "$sampleHashA",
             "notes": "Stage 4 controls"
@@ -23,7 +23,7 @@ class UpdateManifestParserTest {
           "launcher": {
             "versionCode": 2,
             "versionName": "1.0.0",
-            "url": "https://github.com/HieuNgx1942/H18/releases/latest/download/GameLauncher-1.0.0.apk",
+            "url": "https://github.com/Deptraibidat/H18/releases/latest/download/GameLauncher-1.0.0.apk",
             "size": 13000000,
             "sha256": "$sampleHashB",
             "notes": "Added updater"
