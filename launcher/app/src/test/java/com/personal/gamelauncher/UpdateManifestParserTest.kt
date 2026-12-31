@@ -61,4 +61,11 @@ class UpdateManifestParserTest {
         val bad = validJson.replace(sampleHashA, "not-a-hash")
         UpdateManifestParser.parse(bad)
     }
+
+    @Test
+    fun parsesManifestWithUtf8Bom() {
+        val manifest = UpdateManifestParser.parse("\uFEFF$validJson")
+        assertEquals(3L, manifest.pcruntime?.versionCode)
+        assertEquals(2L, manifest.launcher?.versionCode)
+    }
 }

@@ -36,7 +36,8 @@ data class ImportProgress(
     val entriesExtracted: Int = 0,
     val currentEntry: String = "",
     val error: String? = null,
-    val completedGameTitle: String? = null
+    val completedGameTitle: String? = null,
+    val targetDirPath: String? = null
 )
 
 class ImportForegroundService : Service() {
@@ -115,7 +116,12 @@ class ImportForegroundService : Service() {
                 return
             }
 
-            _progress.value = ImportProgress(active = true, title = archiveName, stage = "Đang chuẩn bị file nén...")
+            _progress.value = ImportProgress(
+                active = true,
+                title = archiveName,
+                stage = "Đang chuẩn bị file nén...",
+                targetDirPath = targetDir.absolutePath
+            )
 
             // Prefer direct POSIX path if available; otherwise stream into cache file once.
             val directPath = resolveDirectPath(uri)
@@ -214,7 +220,8 @@ class ImportForegroundService : Service() {
                 active = false,
                 title = cleanTitle,
                 stage = "Hoàn tất!",
-                completedGameTitle = cleanTitle
+                completedGameTitle = cleanTitle,
+                targetDirPath = effectiveRoot.absolutePath
             )
             updateNotification("Đã thêm game: $cleanTitle")
         } catch (t: Throwable) {
@@ -269,7 +276,7 @@ class ImportForegroundService : Service() {
 
     private fun buildNotification(text: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Game Launcher")
+            .setContentTitle("H18 Player")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)

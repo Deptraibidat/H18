@@ -67,10 +67,27 @@ public final class AutoContainerManager {
         if (!manager.getContainers().isEmpty()) {
             Container c = manager.getContainerById(1);
             if (c == null) c = manager.getContainers().get(0);
+            boolean updated = false;
+            if (c.getCPUList() == null || c.getCPUList().trim().isEmpty()) {
+                String perfCpus = CpuTopologyHelper.detectPerformanceCpuList();
+                c.setCPUList(perfCpus);
+                c.setCPUListWoW64(perfCpus);
+                updated = true;
+            }
+            if (c.getStartupSelection() != Container.STARTUP_SELECTION_AGGRESSIVE) {
+                c.setStartupSelection(Container.STARTUP_SELECTION_AGGRESSIVE);
+                updated = true;
+            }
+            if (!c.getEnvVars().contains("WINE_LARGE_ADDRESS_AWARE")) {
+                c.setEnvVars(Container.DEFAULT_ENV_VARS);
+                updated = true;
+            }
+            if (updated) c.saveData();
             manager.activateContainer(c);
             return c;
         }
 
+        String perfCpus = CpuTopologyHelper.detectPerformanceCpuList();
         JSONObject data = new JSONObject();
         try {
             data.put("name", "AutoBase");
@@ -78,10 +95,14 @@ public final class AutoContainerManager {
             data.put("graphicsDriver", GraphicsDrivers.getDefaultDriver(context));
             data.put("dxwrapper", DXWrappers.DXVK);
             data.put("audioDriver", Container.DEFAULT_AUDIO_DRIVER);
+            data.put("audioDriverConfig", "performanceMode=1,volume=1.0,latencyMillis=24");
             data.put("wincomponents", Container.DEFAULT_WINCOMPONENTS);
             data.put("drives", Container.DEFAULT_DRIVES);
             data.put("wineVersion", WineInfo.MAIN_WINE_INFO.identifier());
             data.put("box64Preset", Box64Preset.UNITY_MONO);
+            data.put("startupSelection", Container.STARTUP_SELECTION_AGGRESSIVE);
+            data.put("cpuList", perfCpus);
+            data.put("cpuListWoW64", perfCpus);
         } catch (JSONException e) {
             Log.e(TAG, "Failed constructing base container JSON", e);
         }

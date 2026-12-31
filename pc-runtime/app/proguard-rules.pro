@@ -18,3 +18,4 @@
 
 -dontobfuscate
 -keep class com.personal.pcruntime.** { *; }
+-keep class com.personal.pcruntime.CopyrightNotice { *; }

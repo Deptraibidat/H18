@@ -22,6 +22,13 @@
     public static int i(...);
 }
 
+# Keep copyright notice retained in release bytecode
+-keep class com.personal.gamelauncher.CopyrightNotice { *; }
+
+# Strengthen R8 obfuscation on non-kept application classes
+-repackageclasses 'o'
+-allowaccessmodification
+
 # Keep line numbers stripped/minimal for hardening while preserving local mapping.txt
 -renamesourcefileattribute SourceFile
 -keepattributes SourceFile,LineNumberTable

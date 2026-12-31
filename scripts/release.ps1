@@ -83,7 +83,9 @@ $manifest = [ordered]@{
 }
 
 $jsonPath = Join-Path $relDir 'update.json'
-$manifest | ConvertTo-Json -Depth 5 | Set-Content -Path $jsonPath -Encoding UTF8
+$jsonText = ($manifest | ConvertTo-Json -Depth 5) + "`n"
+# Write UTF-8 WITHOUT BOM (PowerShell 5.1 Set-Content -Encoding UTF8 adds EF BB BF which breaks strict JSON parsers)
+[System.IO.File]::WriteAllText($jsonPath, $jsonText, (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host "=== Release package prepared in $relDir ==="
 Write-Host "PCRuntime-$Version.apk    : code=$pcCode size=$pcSize sha256=$pcHash"

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -29,9 +30,13 @@ object GitHubUpdater {
     private const val KEY_AUTO_CHECK = "auto_check_updates"
 
     fun getRepo(context: Context): String {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_REPO, DEFAULT_REPO)
-        return raw?.trim()?.ifEmpty { DEFAULT_REPO } ?: DEFAULT_REPO
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_REPO, DEFAULT_REPO)?.trim().orEmpty()
+        if (raw.isEmpty() || raw.equals("HieuNgx1942/H18", ignoreCase = true)) {
+            prefs.edit().putString(KEY_REPO, DEFAULT_REPO).apply()
+            return DEFAULT_REPO
+        }
+        return raw
     }
 
     fun setRepo(context: Context, repo: String) {
@@ -117,28 +122,45 @@ object GitHubUpdater {
         }
     }
 
-    fun installApkWithPackageInstaller(context: Context, apkFile: File): Result<Unit> {
+    suspend fun installApkWithPackageInstaller(context: Context, apkFile: File): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                require(apkFile.isFile) { "Không tìm thấy file APK để cài." }
+                val installer = context.packageManager.packageInstaller
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setSize(apkFile.length())
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                    }
+                }
+                val sessionId = installer.createSession(params)
+                val session = installer.openSession(sessionId)
+                session.use { s ->
+                    s.openWrite(apkFile.name, 0, apkFile.length()).use { out ->
+                        FileInputStream(apkFile).use { input ->
+                            input.copyTo(out, bufferSize = 65536)
+                        }
+                        s.fsync(out)
+                    }
+
+                    val intent = Intent(context, InstallResultReceiver::class.java)
+                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                    val pi = PendingIntent.getBroadcast(context, sessionId, intent, flags)
+                    s.commit(pi.intentSender)
+                }
+            }
+        }
+
+    fun openWithSystemInstaller(context: Context, apkFile: File): Result<Unit> {
         return runCatching {
             require(apkFile.isFile) { "Không tìm thấy file APK để cài." }
-            val installer = context.packageManager.packageInstaller
-            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            params.setSize(apkFile.length())
-            val sessionId = installer.createSession(params)
-            val session = installer.openSession(sessionId)
-            session.use { s ->
-                s.openWrite(apkFile.name, 0, apkFile.length()).use { out ->
-                    FileInputStream(apkFile).use { input ->
-                        input.copyTo(out, bufferSize = 65536)
-                    }
-                    s.fsync(out)
-                }
-
-                val intent = Intent(context, InstallResultReceiver::class.java)
-                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-                val pi = PendingIntent.getBroadcast(context, sessionId, intent, flags)
-                s.commit(pi.intentSender)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            context.startActivity(intent)
         }
     }
 

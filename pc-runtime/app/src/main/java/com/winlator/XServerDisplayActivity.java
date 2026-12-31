@@ -30,6 +30,7 @@ import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.preference.PreferenceManager;
 
 import com.google.android.material.navigation.NavigationView;
+import com.personal.pcruntime.AodOverlayView;
 import com.personal.pcruntime.LogBridge;
 import com.personal.pcruntime.SessionCleaner;
 import com.personal.pcruntime.UnityControlsOverlay;
@@ -149,6 +150,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private int lastExitCode = 0;
     private LogBridge logBridge;
     private Uri logUri;
+    private AodOverlayView aodOverlay;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -390,6 +392,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        if (aodOverlay != null && aodOverlay.isActive()) {
+            aodOverlay.disable(this);
+        }
         if (logBridge != null) {
             logBridge.detach();
             long durationMs = Math.max(0L, System.currentTimeMillis() - launchStartTimeMs);
@@ -407,6 +412,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public void onBackPressed() {
+        if (aodOverlay != null && aodOverlay.isActive()) {
+            aodOverlay.disable(this);
+            return;
+        }
         if (environment != null) {
             if (!drawerLayout.isDrawerOpen(GravityCompat.START)) {
                 drawerLayout.openDrawer(GravityCompat.START);
@@ -459,6 +468,10 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             case R.id.menu_item_screen_effect:
                 (new ScreenEffectDialog(this)).show();
                 drawerLayout.closeDrawers();
+                break;
+            case R.id.menu_item_aod:
+                drawerLayout.closeDrawers();
+                if (aodOverlay != null) aodOverlay.enable(this);
                 break;
             case R.id.menu_item_pip_mode:
                 PictureInPictureParams pipParams = (new PictureInPictureParams.Builder())
@@ -599,9 +612,11 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         boolean enableWineDebug = preferences.getBoolean("enable_wine_debug", false);
         String wineDebugChannels = preferences.getString("wine_debug_channels", SettingsFragment.DEFAULT_WINE_DEBUG_CHANNELS);
         if (launchFromLauncher) {
-            envVars.put("WINEDEBUG", "err+all,warn+seh,fixme-all");
-            envVars.put("BOX64_LOG", "1");
-            envVars.put("BOX64_NOBANNER", "0");
+            // Keep runtime logging lightweight during normal gameplay to avoid frame-pacing stutter.
+            // Users can still override WINEDEBUG / BOX64_LOG via extraEnvVars or box64_custom_env when debugging.
+            envVars.put("WINEDEBUG", "err+module,fixme-all");
+            envVars.put("BOX64_LOG", "0");
+            envVars.put("BOX64_NOBANNER", "1");
             String customBox64Json = getIntent().getStringExtra("box64_custom_env");
             if (customBox64Json != null && !customBox64Json.trim().isEmpty()) {
                 for (java.util.Map.Entry<String, String> entry : UnityPresetProvider.parseFlatJsonMap(customBox64Json).entrySet()) {
@@ -739,6 +754,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         String profileId = shortcut != null ? shortcut.getExtra("controlsProfile", "default") : "default";
         UnityControlsOverlay unityOverlay = new UnityControlsOverlay(this, xServer, touchpadView, profileId);
+        unityOverlay.setOnToggleAod(() -> {
+            if (aodOverlay != null) aodOverlay.enable(this);
+        });
         rootView.addView(unityOverlay);
 
         if (container != null && container.getHUDMode() != FrameRating.Mode.DISABLED.ordinal()) {
@@ -747,6 +765,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             frameRating.setVisibility(View.GONE);
             rootView.addView(frameRating);
         }
+
+        String aodTitle = getIntent().getStringExtra("game_name");
+        if (aodTitle == null || aodTitle.trim().isEmpty()) {
+            aodTitle = shortcut != null ? shortcut.name : "H18 PC Runtime";
+        }
+        aodOverlay = new AodOverlayView(this, aodTitle);
+        rootView.addView(aodOverlay);
 
         if (shortcut != null) {
             String controlsProfile = shortcut.getExtra("controlsProfile");

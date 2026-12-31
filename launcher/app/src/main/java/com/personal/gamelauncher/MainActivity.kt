@@ -23,9 +23,12 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.personal.gamelauncher.bridge.GitHubLogUploader
 import com.personal.gamelauncher.bridge.LocalLogUploader
 import com.personal.gamelauncher.bridge.PcRuntimeLauncher
 import com.personal.gamelauncher.bridge.PcRuntimeStatus
@@ -41,6 +44,7 @@ import com.personal.gamelauncher.ui.GameConfigScreen
 import com.personal.gamelauncher.ui.GameLauncherTheme
 import com.personal.gamelauncher.ui.LibraryScreen
 import com.personal.gamelauncher.ui.LogViewerScreen
+import com.personal.gamelauncher.ui.SettingsScreen
 import com.personal.gamelauncher.ui.UpdateScreen
 import com.personal.gamelauncher.updater.GitHubUpdater
 import com.personal.gamelauncher.updater.UpdateManifestParser
@@ -148,8 +152,13 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(pendingLogsRoute) {
                     if (pendingLogsRoute != null) {
+                        val target = pendingLogsRoute
                         navToLogsTrigger.value = null
-                        navController.navigate("logs")
+                        if (target == "open") {
+                            navController.navigate("logs")
+                        } else {
+                            navController.navigate("logs?gameId=$target")
+                        }
                     }
                 }
 
@@ -168,11 +177,12 @@ class MainActivity : ComponentActivity() {
                             onDismissImportResult = { ImportForegroundService.clearResult() },
                             onPlayGame = { game -> launchGame(game) },
                             onOpenConfig = { game -> navController.navigate("config/${game.id}") },
-                            onOpenLogs = { navController.navigate("logs") },
+                            onOpenLogs = { gameId ->
+                                if (gameId.isNullOrBlank()) navController.navigate("logs")
+                                else navController.navigate("logs?gameId=$gameId")
+                            },
                             onOpenUpdater = { navController.navigate("updater") },
-                            onDeleteGame = { game, deleteFiles ->
-                                scope.launch { repo.deleteGame(game, deleteFiles) }
-                            }
+                            onOpenSettings = { navController.navigate("settings") }
                         )
                     }
 
@@ -194,6 +204,11 @@ class MainActivity : ComponentActivity() {
                                 backups = backups,
                                 statusMessage = statusMsg,
                                 onBack = { navController.popBackStack() },
+                                onPlay = { target -> launchGame(target) },
+                                onOpenLogs = { targetId -> navController.navigate("logs?gameId=$targetId") },
+                                onDeleteGame = { target, deleteFiles ->
+                                    scope.launch { repo.deleteGame(target, deleteFiles) }
+                                },
                                 onSave = { updatedGame, updatedCfg ->
                                     scope.launch {
                                         repo.updateGame(updatedGame)
@@ -226,11 +241,33 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    composable("logs") {
+                    composable(
+                        route = "logs?gameId={gameId}",
+                        arguments = listOf(
+                            navArgument("gameId") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val filterGameId = backStackEntry.arguments?.getString("gameId")
                         LogViewerScreen(
                             logs = logs,
                             gamesMap = gamesMap,
                             configsMap = configsMap,
+                            initialGameId = filterGameId,
+                            onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable("settings") {
+                        SettingsScreen(
+                            pcRuntimeStatus = runtimeStatus,
+                            hasAllFilesAccess = allFilesAccess,
+                            onRequestStorageAccess = { requestAllFilesAccess() },
+                            onOpenUpdater = { navController.navigate("updater") },
+                            onOpenLogs = { navController.navigate("logs") },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -255,10 +292,10 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenLogs = {
                             pendingCrashReport.value = null
-                            navToLogsTrigger.value = "open"
+                            navToLogsTrigger.value = report.gameId
                         },
-                        onSendLogToPc = {
-                            uploadCrashSessionToPc(report.sessionId, report.gameId, showToast = true)
+                        onSendLogToGitHub = {
+                            uploadCrashSessionToGitHub(report.sessionId, report.gameId)
                         },
                         onDismiss = { pendingCrashReport.value = null }
                     )
@@ -302,6 +339,30 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun uploadCrashSessionToGitHub(sessionId: String, gameId: String) {
+        lifecycleScope.launch {
+            val session = repo.getLog(sessionId)
+            val game = repo.getGame(gameId)
+            val cfg = repo.getConfig(gameId)
+            val bundle = LocalLogUploader.buildDiagnosticBundle(this@MainActivity, session, game, cfg, null)
+            val logRepo = GitHubLogUploader.getLogRepo(this@MainActivity)
+            val pat = GitHubLogUploader.getPat(this@MainActivity)
+            val redact = GitHubLogUploader.isRedactGameTitle(this@MainActivity)
+            val title = "[H18 Crash] exit=${session?.exitCode ?: "?"} (${cfg?.graphicsDriver ?: "?"}/${cfg?.dxvkVersion ?: "?"})"
+            val body = GitHubLogUploader.prepareIssueBody(bundle, game?.title, redact)
+            val res = if (pat.isNotBlank()) {
+                GitHubLogUploader.uploadAsGitHubIssue(logRepo, pat, title, body)
+            } else {
+                GitHubLogUploader.openBrowserFallback(this@MainActivity, logRepo, title, body)
+            }
+            Toast.makeText(
+                this@MainActivity,
+                res.getOrElse { "Gửi log lỗi: ${it.message}" },
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 

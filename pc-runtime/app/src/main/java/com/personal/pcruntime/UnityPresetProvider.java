@@ -31,47 +31,83 @@ public final class UnityPresetProvider {
         switch (normalized) {
             case PRESET_UNITY_MONO:
                 env.put("BOX64_DYNAREC_STRONGMEM", "1");
+                env.put("BOX64_DYNAREC_WEAKBARRIER", "1");
                 env.put("BOX64_DYNAREC_SAFEFLAGS", "1");
-                env.put("BOX64_DYNAREC_BIGBLOCK", "0");
+                env.put("BOX64_DYNAREC_FASTNAN", "1");
+                env.put("BOX64_DYNAREC_FASTROUND", "1");
+                env.put("BOX64_DYNAREC_X87DOUBLE", "0");
+                env.put("BOX64_DYNAREC_BIGBLOCK", "1");
+                env.put("BOX64_DYNAREC_FORWARD", "256");
                 env.put("BOX64_DYNAREC_CALLRET", "1");
-                env.put("BOX64_DYNAREC_WAIT", "0");
+                env.put("BOX64_DYNAREC_NATIVEFLAGS", "1");
+                env.put("BOX64_DYNAREC_WAIT", "1");
                 break;
             case PRESET_UNITY_IL2CPP:
                 env.put("BOX64_DYNAREC_STRONGMEM", "1");
+                env.put("BOX64_DYNAREC_WEAKBARRIER", "2");
                 env.put("BOX64_DYNAREC_SAFEFLAGS", "1");
+                env.put("BOX64_DYNAREC_FASTNAN", "1");
+                env.put("BOX64_DYNAREC_FASTROUND", "1");
+                env.put("BOX64_DYNAREC_X87DOUBLE", "0");
                 env.put("BOX64_DYNAREC_BIGBLOCK", "2");
+                env.put("BOX64_DYNAREC_FORWARD", "512");
                 env.put("BOX64_DYNAREC_CALLRET", "1");
-                env.put("BOX64_DYNAREC_WAIT", "0");
+                env.put("BOX64_DYNAREC_NATIVEFLAGS", "1");
+                env.put("BOX64_DYNAREC_WAIT", "1");
                 break;
             case PRESET_STABILITY:
-                env.put("BOX64_DYNAREC_STRONGMEM", "1");
+                env.put("BOX64_DYNAREC_STRONGMEM", "2");
+                env.put("BOX64_DYNAREC_WEAKBARRIER", "0");
                 env.put("BOX64_DYNAREC_SAFEFLAGS", "2");
+                env.put("BOX64_DYNAREC_FASTNAN", "0");
+                env.put("BOX64_DYNAREC_FASTROUND", "0");
+                env.put("BOX64_DYNAREC_X87DOUBLE", "1");
                 env.put("BOX64_DYNAREC_BIGBLOCK", "0");
+                env.put("BOX64_DYNAREC_FORWARD", "128");
                 env.put("BOX64_DYNAREC_CALLRET", "0");
+                env.put("BOX64_DYNAREC_NATIVEFLAGS", "0");
                 env.put("BOX64_DYNAREC_WAIT", "1");
                 break;
             case PRESET_PERFORMANCE:
                 env.put("BOX64_DYNAREC_STRONGMEM", "0");
+                env.put("BOX64_DYNAREC_WEAKBARRIER", "2");
                 env.put("BOX64_DYNAREC_SAFEFLAGS", "1");
+                env.put("BOX64_DYNAREC_FASTNAN", "1");
+                env.put("BOX64_DYNAREC_FASTROUND", "1");
+                env.put("BOX64_DYNAREC_X87DOUBLE", "0");
                 env.put("BOX64_DYNAREC_BIGBLOCK", "3");
+                env.put("BOX64_DYNAREC_FORWARD", "512");
                 env.put("BOX64_DYNAREC_CALLRET", "1");
-                env.put("BOX64_DYNAREC_WAIT", "0");
+                env.put("BOX64_DYNAREC_NATIVEFLAGS", "1");
+                env.put("BOX64_DYNAREC_WAIT", "1");
                 break;
             case PRESET_CUSTOM:
-                // Start with safe Unity Mono defaults, then apply custom JSON keys.
+                // Start with tuned Unity Mono defaults, then apply custom JSON keys.
                 env.put("BOX64_DYNAREC_STRONGMEM", "1");
+                env.put("BOX64_DYNAREC_WEAKBARRIER", "1");
                 env.put("BOX64_DYNAREC_SAFEFLAGS", "1");
-                env.put("BOX64_DYNAREC_BIGBLOCK", "0");
+                env.put("BOX64_DYNAREC_FASTNAN", "1");
+                env.put("BOX64_DYNAREC_FASTROUND", "1");
+                env.put("BOX64_DYNAREC_X87DOUBLE", "0");
+                env.put("BOX64_DYNAREC_BIGBLOCK", "1");
+                env.put("BOX64_DYNAREC_FORWARD", "256");
                 env.put("BOX64_DYNAREC_CALLRET", "1");
-                env.put("BOX64_DYNAREC_WAIT", "0");
+                env.put("BOX64_DYNAREC_NATIVEFLAGS", "1");
+                env.put("BOX64_DYNAREC_WAIT", "1");
                 env.putAll(parseFlatJsonMap(customEnvJson));
                 break;
             default:
                 env.put("BOX64_DYNAREC_STRONGMEM", "1");
+                env.put("BOX64_DYNAREC_WEAKBARRIER", "1");
                 env.put("BOX64_DYNAREC_SAFEFLAGS", "1");
-                env.put("BOX64_DYNAREC_BIGBLOCK", "0");
+                env.put("BOX64_DYNAREC_FASTNAN", "1");
+                env.put("BOX64_DYNAREC_FASTROUND", "1");
+                env.put("BOX64_DYNAREC_X87DOUBLE", "0");
+                env.put("BOX64_DYNAREC_BIGBLOCK", "1");
+                env.put("BOX64_DYNAREC_FORWARD", "256");
                 env.put("BOX64_DYNAREC_CALLRET", "1");
-                env.put("BOX64_DYNAREC_WAIT", "0");
+                env.put("BOX64_DYNAREC_NATIVEFLAGS", "1");
+                env.put("BOX64_DYNAREC_WAIT", "1");
                 break;
         }
         return env;

@@ -5,7 +5,8 @@ package com.personal.gamelauncher.updater
  */
 object UpdateManifestParser {
     fun parse(jsonText: String): UpdateManifest {
-        val root = MiniJson.parseObject(jsonText)
+        val cleaned = jsonText.removePrefix("\uFEFF")
+        val root = MiniJson.parseObject(cleaned)
             ?: throw IllegalArgumentException("update.json không hợp lệ (không phải JSON object).")
 
         val pcObj = root["pcruntime"] as? Map<*, *>

@@ -48,7 +48,7 @@ public class TurnipConfigDialog extends ContentDialog {
 
     private static boolean isForceSYSMEM(Context context) {
         short modelId = GPUHelper.getAdrenoModelId(context);
-        return modelId >= 700 && modelId != 710 && modelId != 720 && modelId != 732;
+        return modelId >= 700 && modelId != 710 && modelId != 720 && modelId != 732 && modelId != 735;
     }
 
     private static boolean isForceGMEM(Context context) {
@@ -72,6 +72,9 @@ public class TurnipConfigDialog extends ContentDialog {
         else if (isForceGMEM(context) && !tuDebug.contains("gmem")) {
             envVars.put("TU_DEBUG", (!tuDebug.isEmpty() ? tuDebug+"," : "")+"gmem");
         }
-        envVars.put("TU_DEBUG", (!tuDebug.isEmpty() ? tuDebug+"," : "")+"deck_emu");
+        tuDebug = envVars.get("TU_DEBUG");
+        if (!tuDebug.contains("deck_emu")) {
+            envVars.put("TU_DEBUG", (!tuDebug.isEmpty() ? tuDebug+"," : "")+"deck_emu");
+        }
     }
 }

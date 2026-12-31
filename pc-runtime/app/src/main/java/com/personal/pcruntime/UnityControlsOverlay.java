@@ -54,6 +54,7 @@ public class UnityControlsOverlay extends FrameLayout {
     private boolean buttonsVisible = false;
     private boolean editMode = false;
     private ControlLayoutStore.ButtonSpec selectedButton = null;
+    private Runnable onToggleAod;
 
     // Active pointer tracking for true simultaneous multi-touch
     private final Map<Integer, ControlLayoutStore.ButtonSpec> activePointers = new HashMap<>();
@@ -84,9 +85,10 @@ public class UnityControlsOverlay extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
-        // Floating corner toggle button (🎮)
-        TextView toggleBtn = makePillButton(context, "🎮", Color.parseColor("#CC17202C"));
-        toggleBtn.setTextSize(18f);
+        // Floating corner toggle button (H18)
+        TextView toggleBtn = makePillButton(context, "H18", Color.parseColor("#E00D1117"));
+        toggleBtn.setTextSize(13f);
+        toggleBtn.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
         toggleBtn.setPadding(24, 14, 24, 14);
         FrameLayout.LayoutParams toggleLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -131,6 +133,10 @@ public class UnityControlsOverlay extends FrameLayout {
         });
 
         applyMouseConfig();
+    }
+
+    public void setOnToggleAod(Runnable onToggleAod) {
+        this.onToggleAod = onToggleAod;
     }
 
     private LinearLayout buildQuickMenuBar(Context context) {
@@ -183,6 +189,10 @@ public class UnityControlsOverlay extends FrameLayout {
             applyMouseConfig();
             saveLayout();
             canvasView.invalidate();
+        }));
+        bar.addView(makeBarAction(context, "AOD", v -> {
+            bar.setVisibility(View.GONE);
+            if (onToggleAod != null) onToggleAod.run();
         }));
         return bar;
     }

@@ -3,6 +3,8 @@ package com.winlator.core;
 import android.content.Context;
 import android.net.Uri;
 
+import com.personal.pcruntime.RootfsPathPatcher;
+
 import org.apache.commons.compress.archivers.ArchiveInputStream;
 import org.apache.commons.compress.archivers.ArchiveOutputStream;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
@@ -164,11 +166,11 @@ public abstract class TarCompressorUtils {
                 }
                 else {
                     if (entry.isSymbolicLink()) {
-                        FileUtils.symlink(entry.getLinkName(), file.getAbsolutePath());
+                        FileUtils.symlink(RootfsPathPatcher.patchSymlinkTarget(entry.getLinkName()), file.getAbsolutePath());
                     }
                     else {
                         try (BufferedOutputStream outStream = new BufferedOutputStream(new FileOutputStream(file), StreamUtils.BUFFER_SIZE)) {
-                            if (!StreamUtils.copy(tar, outStream)) return false;
+                            RootfsPathPatcher.copyAndPatch(tar, outStream);
                         }
                     }
                 }
