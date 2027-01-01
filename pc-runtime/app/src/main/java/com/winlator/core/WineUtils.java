@@ -191,6 +191,7 @@ public abstract class WineUtils {
         EnvVars envVars = new EnvVars();
         envVars.put("WINEPREFIX", rootDir+RootFS.WINEPREFIX);
         envVars.put("WINEDLLOVERRIDES", "mscoree,mshtml=d");
+        envVars.put("WINEDEBUG", "err+all,fixme-all");
 
         XEnvironment environment = new XEnvironment(context, rootFS);
         GuestProgramLauncherComponent guestProgramLauncherComponent = new GuestProgramLauncherComponent();

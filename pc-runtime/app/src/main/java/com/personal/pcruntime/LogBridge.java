@@ -103,6 +103,19 @@ public final class LogBridge implements Callback<String> {
         return errorSummary;
     }
 
+    public static String formatUncaughtException(String threadName, Throwable throwable) {
+        java.io.StringWriter sw = new java.io.StringWriter();
+        sw.append("FATAL: Uncaught Java exception on thread ")
+                .append(threadName != null ? threadName : "unknown")
+                .append(": ")
+                .append(throwable != null ? throwable.getClass().getSimpleName() + ": " + throwable.getMessage() : "null")
+                .append("\n");
+        if (throwable != null) {
+            throwable.printStackTrace(new java.io.PrintWriter(sw));
+        }
+        return sw.toString();
+    }
+
     public synchronized File getLogFile() {
         return logFile;
     }

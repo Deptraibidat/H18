@@ -152,6 +152,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private LogBridge logBridge;
     private Uri logUri;
     private GameLoadingOverlayView loadingOverlay;
+    private boolean recreatingForPrefixUpdate = false;
+    private Thread.UncaughtExceptionHandler previousUncaughtHandler;
+    private Thread.UncaughtExceptionHandler sessionUncaughtHandler;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -181,6 +184,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (launchFromLauncher) {
             logBridge = new LogBridge(this, getIntent().getStringExtra("game_id"), getIntent().getStringExtra("game_name"));
             logBridge.attach();
+            installCrashLogHandler();
         }
         Menu menu = navigationView.getMenu();
         menu.findItem(R.id.menu_item_logs).setVisible(enableLogs);
@@ -207,20 +211,46 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 } else {
                     preloaderDialog.show(R.string.updating_system_files);
                 }
-                WineUtils.updateWineprefix(this, (status) -> {
-                    if (status == 0) {
-                        container.putExtra("wineprefixNeedsUpdate", null);
-                        container.putExtra("wincomponents", null);
-                        container.saveData();
-                        if (launchFromLauncher) {
-                            runOnUiThread(this::recreate);
-                        } else {
-                            AppUtils.restartActivity(this);
+                if (logBridge != null) {
+                    logBridge.call("INFO: wineprefixNeedsUpdate=true -> running wine wineboot -u");
+                }
+                Executors.newSingleThreadExecutor().execute(() -> {
+                    try {
+                        WineUtils.updateWineprefix(this, (status) -> {
+                            if (logBridge != null) {
+                                logBridge.call("INFO: wine wineboot -u finished | status=" + status);
+                            }
+                            if (status != null && status == 0) {
+                                container.putExtra("wineprefixNeedsUpdate", null);
+                                container.putExtra("wincomponents", null);
+                                container.saveData();
+                                if (launchFromLauncher) {
+                                    runOnUiThread(() -> {
+                                        if (!isFinishing() && !isDestroyed()) {
+                                            recreatingForPrefixUpdate = true;
+                                            recreate();
+                                        }
+                                    });
+                                } else {
+                                    AppUtils.restartActivity(this);
+                                }
+                            } else if (launchFromLauncher) {
+                                final int exitCode = status != null ? status : -1;
+                                runOnUiThread(() -> exitWithStatus(exitCode, "Không thể cập nhật Wineprefix 11.23 (mã " + exitCode + ")."));
+                            } else {
+                                runOnUiThread(this::finish);
+                            }
+                        });
+                    } catch (Throwable t) {
+                        if (logBridge != null) {
+                            logBridge.call(LogBridge.formatUncaughtException(Thread.currentThread().getName(), t));
                         }
-                    } else if (launchFromLauncher) {
-                        runOnUiThread(() -> exitWithStatus(status, "Không thể cập nhật Wineprefix 11.23 (mã " + status + ")."));
-                    } else {
-                        finish();
+                        if (launchFromLauncher) {
+                            String summary = t.getClass().getSimpleName() + ": " + t.getMessage();
+                            runOnUiThread(() -> exitWithStatus(10, summary));
+                        } else {
+                            runOnUiThread(this::finish);
+                        }
                     }
                 });
                 return;
@@ -282,7 +312,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         xServer.windowManager.addOnWindowModificationListener(new WindowManager.OnWindowModificationListener() {
             @Override
             public void onUpdateWindowContent(Window window) {
-                if (window.id == frameRatingWindowId) frameRating.update();
+                if (frameRating != null && window.id == frameRatingWindowId) frameRating.update();
                 if (loadingOverlay != null && loadingOverlay.isShowing() && !window.isDesktopWindow() && window.isRenderable() && !window.getClassName().isEmpty()) {
                     loadingOverlay.hideAnimated();
                 }
@@ -378,16 +408,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         super.onWindowFocusChanged(hasFocus);
 
         if (hasFocus) {
-            if (capturePointerOnExternalMouse) {
+            if (capturePointerOnExternalMouse && inputControlsView != null && touchpadView != null) {
                 // Captured events are delivered to the focused view.
                 View captureView = inputControlsView.getVisibility() == View.VISIBLE ? inputControlsView : touchpadView;
-                if (captureView.requestFocus()) captureView.requestPointerCapture();
+                if (captureView != null && captureView.requestFocus()) captureView.requestPointerCapture();
             }
 
             if (winHandler != null && clipboardManager != null && clipboardManager.hasPrimaryClip()) {
                 ClipData primaryClip = clipboardManager.getPrimaryClip();
                 if (primaryClip != null && primaryClip.getItemCount() > 0) {
-                    winHandler.setClipboardData(primaryClip.getItemAt(0).getText().toString());
+                    CharSequence clipText = primaryClip.getItemAt(0).getText();
+                    if (clipText != null) winHandler.setClipboardData(clipText.toString());
                 }
             }
         }
@@ -421,6 +452,18 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        restoreCrashLogHandler();
+        if (recreatingForPrefixUpdate) {
+            if (loadingOverlay != null) {
+                loadingOverlay.dismiss();
+            }
+            if (logBridge != null) {
+                logBridge.detach();
+            }
+            if (launchFromLauncher) SessionCleaner.cleanAll(this);
+            super.onDestroy();
+            return;
+        }
         if (loadingOverlay != null) {
             loadingOverlay.dismiss();
         }
@@ -437,6 +480,33 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         if (launchFromLauncher) SessionCleaner.cleanAll(this);
         ForegroundService.stopSession(this);
         super.onDestroy();
+    }
+
+    private void installCrashLogHandler() {
+        previousUncaughtHandler = Thread.getDefaultUncaughtExceptionHandler();
+        sessionUncaughtHandler = (thread, throwable) -> {
+            try {
+                if (logBridge != null) {
+                    logBridge.call(LogBridge.formatUncaughtException(thread != null ? thread.getName() : "unknown", throwable));
+                    long durationMs = Math.max(0L, System.currentTimeMillis() - launchStartTimeMs);
+                    if (!resultDelivered) {
+                        logBridge.appendFooter(-1, durationMs);
+                    }
+                    logBridge.flushToUri(XServerDisplayActivity.this, logUri);
+                }
+            } catch (Throwable ignored) {}
+            if (previousUncaughtHandler != null) {
+                previousUncaughtHandler.uncaughtException(thread, throwable);
+            }
+        };
+        Thread.setDefaultUncaughtExceptionHandler(sessionUncaughtHandler);
+    }
+
+    private void restoreCrashLogHandler() {
+        if (sessionUncaughtHandler != null && Thread.getDefaultUncaughtExceptionHandler() == sessionUncaughtHandler) {
+            Thread.setDefaultUncaughtExceptionHandler(previousUncaughtHandler);
+        }
+        sessionUncaughtHandler = null;
     }
 
     @Override
@@ -969,11 +1039,13 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (inputControlsView == null || touchpadView == null) return super.dispatchGenericMotionEvent(event);
         return !inputControlsView.onGenericMotionEvent(event) && !winHandler.onGenericMotionEvent(event) && !touchpadView.onExternalMouseEvent(event) && super.dispatchGenericMotionEvent(event);
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (inputControlsView == null || xServer == null) return super.dispatchKeyEvent(event);
         return (!inputControlsView.onKeyEvent(event) && !winHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) ||
                (!ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event));
     }
