@@ -13,7 +13,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class WineInfo implements Parcelable {
-    public static final String MAIN_WINE_VERSION = "10.10";
+    public static final String MAIN_WINE_VERSION = "11.23";
     public static final WineInfo MAIN_WINE_INFO = new WineInfo(MAIN_WINE_VERSION);
     private static final Pattern pattern = Pattern.compile("^wine\\-([0-9\\.]+)\\-?([a-z0-9\\.]+)?\\-?(x86|x86_64)?$", Pattern.CASE_INSENSITIVE);
     public final String version;
@@ -86,7 +86,7 @@ public class WineInfo implements Parcelable {
 
     @NonNull
     public static WineInfo fromIdentifier(Context context, String identifier) {
-        if (identifier.equals(MAIN_WINE_INFO.identifier())) return MAIN_WINE_INFO;
+        if (isMainWineVersion(identifier)) return MAIN_WINE_INFO;
         Matcher matcher = pattern.matcher(identifier);
         if (matcher.find()) {
             File installedWineDir = RootFS.find(context).getInstalledWineDir();
@@ -102,6 +102,8 @@ public class WineInfo implements Parcelable {
     }
 
     public static boolean isMainWineVersion(String wineVersion) {
-        return wineVersion == null || wineVersion.equals(MAIN_WINE_INFO.identifier());
+        return wineVersion == null
+                || wineVersion.equals(MAIN_WINE_INFO.identifier())
+                || wineVersion.endsWith("-custom");
     }
 }

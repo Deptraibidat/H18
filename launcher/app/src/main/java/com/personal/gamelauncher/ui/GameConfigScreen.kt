@@ -700,14 +700,12 @@ fun GameConfigScreen(
                 TextButton(onClick = {
                     showDeleteDialog = false
                     onDeleteGame(game, false)
-                    onBack()
                 }) { Text("Chỉ gỡ", color = H18Colors.AccentLight) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     showDeleteDialog = false
                     onDeleteGame(game, true)
-                    onBack()
                 }) { Text("Xóa cả file", color = H18Colors.Error) }
             }
         )

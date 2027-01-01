@@ -4,6 +4,8 @@ import android.content.Context
 import com.personal.gamelauncher.importer.DetectedEngine
 import com.personal.gamelauncher.importer.DetectionResult
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -70,11 +72,14 @@ class GameRepository(
     suspend fun updateGame(game: GameEntity) = db.gameDao().update(game)
     suspend fun saveConfig(config: GameConfigEntity) = db.gameConfigDao().upsert(config)
 
-    suspend fun deleteGame(game: GameEntity, deleteFiles: Boolean = false) {
-        if (deleteFiles) {
-            runCatching { File(game.rootDir).deleteRecursively() }
-        }
+    suspend fun deleteGame(game: GameEntity, deleteFiles: Boolean = false) = withContext(Dispatchers.IO) {
         db.gameDao().delete(game)
+        if (deleteFiles) {
+            val root = File(game.rootDir)
+            if (root.exists()) {
+                runCatching { root.deleteRecursively() }
+            }
+        }
     }
 
     suspend fun createSessionLog(gameId: String, runtime: String): RunSessionLogEntity {

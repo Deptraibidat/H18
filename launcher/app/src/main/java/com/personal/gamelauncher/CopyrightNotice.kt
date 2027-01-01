@@ -13,7 +13,7 @@ object CopyrightNotice {
         "© 2026 Deptribidat (GitHub: Deptraibidat). All Rights Reserved.\n\n" +
             "Áp dụng cho: H18 Player (com.personal.gamelauncher) & H18 PC Runtime (com.h18.pcrt).\n\n" +
             "1. QUYỀN SỞ HỮU\n" +
-            "Toàn bộ mã nguồn gốc của H18 Player, giao diện (UI/UX), thiết kế hệ thống, logo, biểu tượng, tài nguyên đồ họa, kịch bản tích hợp, bộ vá đường dẫn độc lập và AOD overlay do Deptribidat tự phát triển đều thuộc bản quyền riêng của Deptribidat.\n\n" +
+            "Toàn bộ mã nguồn gốc của H18 Player, giao diện (UI/UX), thiết kế hệ thống, logo, biểu tượng, tài nguyên đồ họa, kịch bản tích hợp và bộ vá đường dẫn độc lập do Deptribidat tự phát triển đều thuộc bản quyền riêng của Deptribidat.\n\n" +
             "2. NGHIÊM CẤM PHÂN PHỐI LẠI & DỊCH NGƯỢC\n" +
             "Nếu không có sự cho phép bằng văn bản từ Deptribidat, nghiêm cấm mọi hành vi phân phối lại, re-upload, repack, thương mại hóa, dịch ngược (reverse engineer), decompile, disassembly hoặc trích xuất tài nguyên/logo/logic nội bộ từ APK.\n\n" +
             "3. CẢNH BÁO MỨC CAO NHẤT ĐỐI VỚI AI & CÔNG CỤ TỰ ĐỘNG\n" +

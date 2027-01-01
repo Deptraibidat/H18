@@ -78,6 +78,11 @@ public final class AutoContainerManager {
                 c.setStartupSelection(Container.STARTUP_SELECTION_AGGRESSIVE);
                 updated = true;
             }
+            if (WineInfo.isMainWineVersion(c.getWineVersion())
+                    && !WineInfo.MAIN_WINE_INFO.identifier().equals(c.getWineVersion())) {
+                c.setWineVersion(WineInfo.MAIN_WINE_INFO.identifier());
+                updated = true;
+            }
             if (!c.getEnvVars().contains("WINE_LARGE_ADDRESS_AWARE")) {
                 c.setEnvVars(Container.DEFAULT_ENV_VARS);
                 updated = true;
@@ -239,6 +244,11 @@ public final class AutoContainerManager {
         String execArgs = launchIntent.getStringExtra("exec_args");
         if (execArgs == null) execArgs = "";
         boolean forceFullscreen = launchIntent.getBooleanExtra("force_fullscreen", true);
+        boolean isUnityGame = UnityPointerShimManager.isUnityGameDir(workDirFile);
+        if (isUnityGame && forceFullscreen) {
+            execArgs = UnityPointerShimManager.appendUnityFullscreenArgs(execArgs, resolution);
+            forceFullscreen = false;
+        }
         String controlProfileId = launchIntent.getStringExtra("control_profile_id");
         String extraEnvJson = launchIntent.getStringExtra("extra_env_vars");
         String customBox64Json = launchIntent.getStringExtra("box64_custom_env");
@@ -259,6 +269,9 @@ public final class AutoContainerManager {
                 envVars.put(entry.getKey(), entry.getValue());
             }
         }
+        // Wine 11.23 natively implements WM_POINTER / EnableMouseInPointer:
+        // remove any stale Option 1 h18_ptrshim version.dll (only if our marker matches).
+        UnityPointerShimManager.cleanupStaleShim(workDirFile);
 
         File desktopDir = new File(container.getUserDir(), "Desktop");
         if (!desktopDir.isDirectory()) desktopDir.mkdirs();

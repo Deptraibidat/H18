@@ -13,7 +13,14 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import com.personal.gamelauncher.ui.H18Colors
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -198,6 +205,12 @@ class MainActivity : ComponentActivity() {
                             if (game != null) backups = SaveBackupManager.listBackups(game)
                         }
 
+                        LaunchedEffect(game, cfg) {
+                            if (game == null || cfg == null) {
+                                navController.popBackStack("library", inclusive = false)
+                            }
+                        }
+
                         if (game != null && cfg != null) {
                             GameConfigScreen(
                                 game = game,
@@ -208,7 +221,10 @@ class MainActivity : ComponentActivity() {
                                 onPlay = { target -> launchGame(target) },
                                 onOpenLogs = { targetId -> navController.navigate("logs?gameId=$targetId") },
                                 onDeleteGame = { target, deleteFiles ->
-                                    scope.launch { repo.deleteGame(target, deleteFiles) }
+                                    navController.popBackStack("library", inclusive = false)
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        repo.deleteGame(target, deleteFiles)
+                                    }
                                 },
                                 onSave = { updatedGame, updatedCfg ->
                                     scope.launch {
@@ -239,6 +255,18 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(H18Colors.Background),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Đang quay lại thư viện...",
+                                    color = H18Colors.TextSecondary
+                                )
+                            }
                         }
                     }
 

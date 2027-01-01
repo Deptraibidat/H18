@@ -14,7 +14,7 @@ public class GamepadVibration {
     private final short[] currentSpeed = new short[2];
     private final boolean[] vibrating = new boolean[2];
 
-    protected GamepadVibration(Context context) {
+    public GamepadVibration(Context context) {
         VibratorManager manager = null;
         Vibrator vibrator = null;
 

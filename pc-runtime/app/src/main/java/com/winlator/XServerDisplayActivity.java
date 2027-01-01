@@ -30,7 +30,8 @@ import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.preference.PreferenceManager;
 
 import com.google.android.material.navigation.NavigationView;
-import com.personal.pcruntime.AodOverlayView;
+import com.personal.pcruntime.GameLaunchActivity;
+import com.personal.pcruntime.GameLoadingOverlayView;
 import com.personal.pcruntime.LogBridge;
 import com.personal.pcruntime.SessionCleaner;
 import com.personal.pcruntime.UnityControlsOverlay;
@@ -150,7 +151,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private int lastExitCode = 0;
     private LogBridge logBridge;
     private Uri logUri;
-    private AodOverlayView aodOverlay;
+    private GameLoadingOverlayView loadingOverlay;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -194,15 +195,33 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             boolean wineprefixNeedsUpdate = container.getExtra("wineprefixNeedsUpdate").equals("t");
             if (wineprefixNeedsUpdate) {
-                preloaderDialog.show(R.string.updating_system_files);
+                if (launchFromLauncher) {
+                    FrameLayout rootView = findViewById(R.id.FLXServerDisplay);
+                    String waitingTitle = getIntent().getStringExtra("game_name");
+                    long startElapsed = getIntent().getLongExtra(GameLaunchActivity.EXTRA_LAUNCH_START_ELAPSED_MS, android.os.SystemClock.elapsedRealtime());
+                    loadingOverlay = new GameLoadingOverlayView(this, waitingTitle, startElapsed);
+                    loadingOverlay.setDismissButtonVisible(false);
+                    loadingOverlay.setStatus("Đang nâng cấp hệ thống Wine 11.23...");
+                    rootView.addView(loadingOverlay);
+                    loadingOverlay.start();
+                } else {
+                    preloaderDialog.show(R.string.updating_system_files);
+                }
                 WineUtils.updateWineprefix(this, (status) -> {
                     if (status == 0) {
                         container.putExtra("wineprefixNeedsUpdate", null);
                         container.putExtra("wincomponents", null);
                         container.saveData();
-                        AppUtils.restartActivity(this);
+                        if (launchFromLauncher) {
+                            runOnUiThread(this::recreate);
+                        } else {
+                            AppUtils.restartActivity(this);
+                        }
+                    } else if (launchFromLauncher) {
+                        runOnUiThread(() -> exitWithStatus(status, "Không thể cập nhật Wineprefix 11.23 (mã " + status + ")."));
+                    } else {
+                        finish();
                     }
-                    else finish();
                 });
                 return;
             }
@@ -252,7 +271,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             this.dxwrapperConfig = DXWrappers.parseConfigs(dxwrapper, dxwrapperConfig);
         }
 
-        preloaderDialog.show(R.string.starting_up);
+        if (!launchFromLauncher) {
+            preloaderDialog.show(R.string.starting_up);
+        }
 
         inputControlsManager = new InputControlsManager(this);
         xServer = new XServer(this, screenInfo);
@@ -262,6 +283,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             @Override
             public void onUpdateWindowContent(Window window) {
                 if (window.id == frameRatingWindowId) frameRating.update();
+                if (loadingOverlay != null && loadingOverlay.isShowing() && !window.isDesktopWindow() && window.isRenderable() && !window.getClassName().isEmpty()) {
+                    loadingOverlay.hideAnimated();
+                }
             }
 
             @Override
@@ -270,6 +294,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                     updateCursorVisibility();
                     preloaderDialog.closeOnUiThread();
                     flags[0] = true;
+                }
+                if (loadingOverlay != null && loadingOverlay.isShowing() && !window.isDesktopWindow() && window.isRenderable() && !window.getClassName().isEmpty()) {
+                    loadingOverlay.hideAnimated();
                 }
 
                 if (flags[1] && window.attributes.isViewable() && window.isDesktopWindow()) {
@@ -300,10 +327,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                             + " | wine=" + (wineInfo != null ? wineInfo.identifier() : "(null)"));
                 }
                 if (!isGenerateWineprefix()) {
+                    if (loadingOverlay != null) loadingOverlay.setStatus("Đang chuẩn bị tệp hệ thống...");
                     setupWineSystemFiles();
                     extractGraphicsDriverFiles();
                     changeWineAudioDriver();
                 }
+                if (loadingOverlay != null) loadingOverlay.setStatus("Đang khởi động Wine...");
                 setupXEnvironment();
             } catch (Throwable t) {
                 java.io.StringWriter sw = new java.io.StringWriter();
@@ -392,8 +421,8 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
-        if (aodOverlay != null && aodOverlay.isActive()) {
-            aodOverlay.disable(this);
+        if (loadingOverlay != null) {
+            loadingOverlay.dismiss();
         }
         if (logBridge != null) {
             logBridge.detach();
@@ -412,10 +441,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public void onBackPressed() {
-        if (aodOverlay != null && aodOverlay.isActive()) {
-            aodOverlay.disable(this);
-            return;
-        }
         if (environment != null) {
             if (!drawerLayout.isDrawerOpen(GravityCompat.START)) {
                 drawerLayout.openDrawer(GravityCompat.START);
@@ -469,10 +494,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             case R.id.menu_item_screen_effect:
                 (new ScreenEffectDialog(this)).show();
                 drawerLayout.closeDrawers();
-                break;
-            case R.id.menu_item_aod:
-                drawerLayout.closeDrawers();
-                if (aodOverlay != null) aodOverlay.enable(this);
                 break;
             case R.id.menu_item_pip_mode:
                 PictureInPictureParams pipParams = (new PictureInPictureParams.Builder())
@@ -758,9 +779,6 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
         String profileId = shortcut != null ? shortcut.getExtra("controlsProfile", "default") : "default";
         UnityControlsOverlay unityOverlay = new UnityControlsOverlay(this, xServer, touchpadView, profileId);
-        unityOverlay.setOnToggleAod(() -> {
-            if (aodOverlay != null) aodOverlay.enable(this);
-        });
         rootView.addView(unityOverlay);
 
         if (container != null && container.getHUDMode() != FrameRating.Mode.DISABLED.ordinal()) {
@@ -770,12 +788,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             rootView.addView(frameRating);
         }
 
-        String aodTitle = getIntent().getStringExtra("game_name");
-        if (aodTitle == null || aodTitle.trim().isEmpty()) {
-            aodTitle = shortcut != null ? shortcut.name : "H18 PC Runtime";
+        if (launchFromLauncher) {
+            String waitingTitle = getIntent().getStringExtra("game_name");
+            if (waitingTitle == null || waitingTitle.trim().isEmpty()) {
+                waitingTitle = shortcut != null ? shortcut.name : "H18 PC Runtime";
+            }
+            long startElapsed = getIntent().getLongExtra(GameLaunchActivity.EXTRA_LAUNCH_START_ELAPSED_MS, android.os.SystemClock.elapsedRealtime());
+            loadingOverlay = new GameLoadingOverlayView(this, waitingTitle, startElapsed);
+            loadingOverlay.setStatus("Đang khởi động Wine...");
+            rootView.addView(loadingOverlay);
+            loadingOverlay.start();
         }
-        aodOverlay = new AodOverlayView(this, aodTitle);
-        rootView.addView(aodOverlay);
 
         if (shortcut != null) {
             String controlsProfile = shortcut.getExtra("controlsProfile");

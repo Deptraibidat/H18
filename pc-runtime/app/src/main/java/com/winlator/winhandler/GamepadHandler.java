@@ -41,6 +41,11 @@ public class GamepadHandler {
     private GamepadPlayerConfig[] gamepadPlayerConfigs;
     private short[] gamepadModelIds;
     private final AtomicBoolean sendingState = new AtomicBoolean();
+    private volatile GamepadSlot customVirtualGamepad;
+
+    public void setCustomVirtualGamepad(GamepadSlot slot) {
+        this.customVirtualGamepad = slot;
+    }
 
     public static class GamepadModel {
         public final String name;
@@ -91,6 +96,8 @@ public class GamepadHandler {
 
         ControlsProfile profile = winHandler.activity.getInputControlsView().getProfile();
         boolean useVirtualGamepad = profile != null && profile.isVirtualGamepad();
+        GamepadSlot virtualSlot = useVirtualGamepad ? profile : customVirtualGamepad;
+        boolean hasVirtual = virtualSlot != null;
 
         for (byte i = 0; i < GAMEPAD_MAX_COUNT; i++) gamepadSlots[i] = null;
 
@@ -111,14 +118,14 @@ public class GamepadHandler {
                     }
                 }
             }
-            else if (useVirtualGamepad && profile.getName().equals(config.name)) {
-                gamepadSlots[i] = profile;
+            else if (hasVirtual && virtualSlot.getName().equals(config.name)) {
+                gamepadSlots[i] = virtualSlot;
                 autoAssign = false;
             }
         }
 
         if (autoAssign) {
-            if (useVirtualGamepad) gamepadSlots[0] = profile;
+            if (hasVirtual) gamepadSlots[0] = virtualSlot;
             int index = 0;
             for (byte i = 0; i < GAMEPAD_MAX_COUNT; i++) {
                 if (gamepadSlots[i] != null) continue;

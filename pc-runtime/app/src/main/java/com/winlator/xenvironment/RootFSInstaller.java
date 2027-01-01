@@ -26,8 +26,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
 public abstract class RootFSInstaller {
-    public static final byte LATEST_VERSION = 25; // Bumped for com.h18.pcrt exact-length path patch
-    public static final byte UPDATE_WINEPREFIX_VERSION = 16; // set it if main wine version change
+    public static final byte LATEST_VERSION = 27; // Bumped for Wine 11.23 virtual.c alignment + NDEBUG fix
+    public static final byte UPDATE_WINEPREFIX_VERSION = 26; // Upgrade legacy prefixes via wineboot -u
     public static final String FILENAME = "rootfs.tzst";
 
     private static void resetContainerRFSVersions(Context context) {
