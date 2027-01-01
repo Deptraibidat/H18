@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -64,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import com.personal.gamelauncher.BuildConfig
 import com.personal.gamelauncher.CopyrightNotice
 import com.personal.gamelauncher.bridge.GitHubLogUploader
+import com.personal.gamelauncher.bridge.H18DebugHttpServer
+import com.personal.gamelauncher.bridge.McpLogBridge
 import com.personal.gamelauncher.bridge.PcRuntimeLauncher
 import com.personal.gamelauncher.bridge.PcRuntimeStatus
 import com.personal.gamelauncher.bridge.StorageFolderOpener
@@ -83,6 +86,7 @@ fun SettingsScreen(
     onRequestStorageAccess: () -> Unit,
     onOpenUpdater: () -> Unit,
     onOpenLogs: () -> Unit,
+    onSyncMcpLogs: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -95,6 +99,11 @@ fun SettingsScreen(
     var logPat by remember { mutableStateOf(GitHubLogUploader.getPat(context)) }
     var showPat by remember { mutableStateOf(false) }
     var redactTitle by remember { mutableStateOf(GitHubLogUploader.isRedactGameTitle(context)) }
+    var mcpMirrorEnabled by remember { mutableStateOf(McpLogBridge.isMirrorEnabled(context)) }
+    var mcpLanEnabled by remember { mutableStateOf(McpLogBridge.isLanServerEnabled(context)) }
+    val mcpLanIp = remember(mcpLanEnabled) { McpLogBridge.getLocalLanIpAddress() }
+    val mcpLanPort = remember { McpLogBridge.getLanPort(context) }
+    val mcpMirrorPath = remember { McpLogBridge.defaultMirrorDir().absolutePath }
     var savedNote by remember { mutableStateOf<String?>(null) }
     var showCopyrightDialog by remember { mutableStateOf(false) }
     val extractedGamesPath = remember { StorageFolderOpener.defaultExtractedGamesDir().absolutePath }
@@ -378,6 +387,116 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = H18Colors.AccentLight
                     )
+                }
+            }
+
+            // MCP Direct Log Reader (Option A: Local mirror + read-only LAN HTTP API)
+            H18SectionHeader("MCP Đọc Log Trực Tiếp")
+            H18Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(H18Spacing.xs)
+                ) {
+                    Icon(
+                        Icons.Rounded.Terminal,
+                        contentDescription = null,
+                        tint = H18Colors.AccentLight,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text("Đọc thẳng từ máy, không cần gửi GitHub", style = MaterialTheme.typography.titleMedium)
+                }
+                Spacer(Modifier.height(H18Spacing.xs))
+                Text(
+                    text = "Xuất bản sao đầy đủ vào thư mục chung để MCP trên PC đọc qua USB ADB hoặc Wi-Fi nội bộ (chỉ GET, chỉ mạng LAN).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = H18Colors.TextSecondary
+                )
+                Spacer(Modifier.height(H18Spacing.sm))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Xuất bản sao log cho MCP", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = mcpMirrorPath,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = H18Colors.TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = mcpMirrorEnabled,
+                        colors = switchColors,
+                        onCheckedChange = {
+                            mcpMirrorEnabled = it
+                            McpLogBridge.setMirrorEnabled(context, it)
+                        }
+                    )
+                }
+                Spacer(Modifier.height(H18Spacing.xs))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Mở API đọc log qua Wi-Fi LAN", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = if (mcpLanEnabled) {
+                                if (mcpLanIp != null) "http://$mcpLanIp:$mcpLanPort" else "Chưa có IP Wi-Fi (vẫn đọc được qua USB ADB)"
+                            } else {
+                                "Đã tắt API LAN"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (mcpLanEnabled && mcpLanIp != null) H18Colors.AccentLight else H18Colors.TextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = mcpLanEnabled,
+                        colors = switchColors,
+                        onCheckedChange = {
+                            mcpLanEnabled = it
+                            McpLogBridge.setLanServerEnabled(context, it)
+                            if (it) {
+                                H18DebugHttpServer.start(context)
+                                    .onSuccess { p -> Toast.makeText(context, "Đã mở API MCP cổng $p", Toast.LENGTH_SHORT).show() }
+                                    .onFailure { e -> Toast.makeText(context, "Không mở được cổng: ${e.message}", Toast.LENGTH_LONG).show() }
+                            } else {
+                                H18DebugHttpServer.stop()
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(H18Spacing.xs))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(H18Spacing.xs)
+                ) {
+                    OutlinedButton(
+                        onClick = onSyncMcpLogs,
+                        border = BorderStroke(1.dp, H18Colors.Primary),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Sync, null, tint = H18Colors.AccentLight, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(H18Spacing.xxs))
+                        Text("Đồng bộ log ngay", color = H18Colors.AccentLight)
+                    }
+                    OutlinedButton(
+                        enabled = mcpLanEnabled && mcpLanIp != null,
+                        onClick = {
+                            val url = "http://$mcpLanIp:$mcpLanPort"
+                            StorageFolderOpener.copyPathToClipboard(context, url)
+                            Toast.makeText(context, "Đã chép URL: $url", Toast.LENGTH_SHORT).show()
+                        },
+                        border = BorderStroke(1.dp, H18Colors.Border),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, null, tint = H18Colors.TextPrimary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(H18Spacing.xxs))
+                        Text("Chép URL", color = H18Colors.TextPrimary)
+                    }
                 }
             }
 

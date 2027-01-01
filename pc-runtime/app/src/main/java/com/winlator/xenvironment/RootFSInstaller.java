@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
 public abstract class RootFSInstaller {
-    public static final byte LATEST_VERSION = 27; // Bumped for Wine 11.23 virtual.c alignment + NDEBUG fix
+    public static final byte LATEST_VERSION = 28; // Bumped for Wine 11.23 winex11 x11drv_context_activate null drawable fix
     public static final byte UPDATE_WINEPREFIX_VERSION = 26; // Upgrade legacy prefixes via wineboot -u
     public static final String FILENAME = "rootfs.tzst";
 

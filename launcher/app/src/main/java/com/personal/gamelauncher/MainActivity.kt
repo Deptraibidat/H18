@@ -36,7 +36,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.personal.gamelauncher.bridge.GitHubLogUploader
+import com.personal.gamelauncher.bridge.H18DebugHttpServer
 import com.personal.gamelauncher.bridge.LocalLogUploader
+import com.personal.gamelauncher.bridge.McpLogBridge
 import com.personal.gamelauncher.bridge.PcRuntimeLauncher
 import com.personal.gamelauncher.bridge.PcRuntimeStatus
 import com.personal.gamelauncher.data.GameConfigEntity
@@ -57,6 +59,7 @@ import com.personal.gamelauncher.ui.UpdateScreen
 import com.personal.gamelauncher.updater.GitHubUpdater
 import com.personal.gamelauncher.updater.UpdateManifestParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -122,9 +125,15 @@ class MainActivity : ComponentActivity() {
 
             lifecycleScope.launch {
                 repo.finishSessionLog(sid, exitCode, crashed, durationMs, summary)
+                val finishedSession = repo.getLog(sid)
+                val game = repo.getGame(gid)
+                val cfg = repo.getConfig(gid)
+                if (finishedSession != null && McpLogBridge.isMirrorEnabled(this@MainActivity)) {
+                    withContext(Dispatchers.IO) {
+                        McpLogBridge.exportSessionMirror(this@MainActivity, finishedSession, game, cfg)
+                    }
+                }
                 if (crashed) {
-                    val game = repo.getGame(gid)
-                    val cfg = repo.getConfig(gid)
                     if (game != null && cfg != null) {
                         pendingCrashReport.value = CrashReportUi(sid, gid, game.title, exitCode, summary, cfg)
                         if (LocalLogUploader.isAutoUploadOnCrash(this@MainActivity)) {
@@ -140,6 +149,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         refreshSystemStates()
         maybeRunAutoUpdateCheck()
+        if (McpLogBridge.isLanServerEnabled(this)) {
+            H18DebugHttpServer.start(this)
+        }
+        if (McpLogBridge.isMirrorEnabled(this)) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val recent = repo.recentLogsFlow.first()
+                val gamesMap = repo.gamesFlow.first().associateBy { it.id }
+                val configsMap = repo.configsFlow.first().associateBy { it.gameId }
+                McpLogBridge.syncRecentSessions(this@MainActivity, recent, gamesMap, configsMap)
+            }
+        }
 
         setContent {
             GameLauncherTheme {
@@ -297,6 +317,21 @@ class MainActivity : ComponentActivity() {
                             onRequestStorageAccess = { requestAllFilesAccess() },
                             onOpenUpdater = { navController.navigate("updater") },
                             onOpenLogs = { navController.navigate("logs") },
+                            onSyncMcpLogs = {
+                                lifecycleScope.launch {
+                                    val res = withContext(Dispatchers.IO) {
+                                        val recent = repo.recentLogsFlow.first()
+                                        val gamesMap = repo.gamesFlow.first().associateBy { it.id }
+                                        val configsMap = repo.configsFlow.first().associateBy { it.gameId }
+                                        McpLogBridge.syncRecentSessions(this@MainActivity, recent, gamesMap, configsMap)
+                                    }
+                                    val msg = res.fold(
+                                        onSuccess = { n -> "Đã đồng bộ $n log mới vào /Documents/H18Logs." },
+                                        onFailure = { e -> "Đồng bộ log lỗi: ${e.message}" }
+                                    )
+                                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             onBack = { navController.popBackStack() }
                         )
                     }
@@ -351,8 +386,14 @@ class MainActivity : ComponentActivity() {
                         durationMs = duration,
                         errorSummary = "PCRuntime bị hệ thống đóng đột ngột (không trả kết quả)."
                     )
+                    val finishedSession = repo.getLog(sid)
                     val game = repo.getGame(gid)
                     val cfg = repo.getConfig(gid)
+                    if (finishedSession != null && McpLogBridge.isMirrorEnabled(this@MainActivity)) {
+                        withContext(Dispatchers.IO) {
+                            McpLogBridge.exportSessionMirror(this@MainActivity, finishedSession, game, cfg)
+                        }
+                    }
                     if (game != null && cfg != null) {
                         pendingCrashReport.value = CrashReportUi(
                             sid,
@@ -369,6 +410,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        H18DebugHttpServer.stop()
+        super.onDestroy()
     }
 
     private fun uploadCrashSessionToGitHub(sessionId: String, gameId: String) {
