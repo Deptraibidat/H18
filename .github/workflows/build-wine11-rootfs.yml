@@ -131,6 +131,24 @@ jobs:
 
           virt_path.write_text(virt, encoding="utf-8")
           print("Successfully patched dlls/ntdll/unix/virtual.c")
+
+          # 4. dlls/winex11.drv/opengl.c (Gladio returns 0 from glXCreatePbuffer -> get_null_drawable returns NULL)
+          opengl_path = src / "dlls/winex11.drv/opengl.c"
+          opengl = opengl_path.read_text(encoding="utf-8")
+          old_act = (
+              "    if (!draw_base) draw_base = get_null_drawable( context->attrs.format );\n"
+              "    if (!read_base) read_base = get_null_drawable( context->attrs.format );\n"
+              "    draw = impl_from_opengl_drawable( draw_base );"
+          )
+          new_act = (
+              "    if (!draw_base) draw_base = get_null_drawable( context->attrs.format );\n"
+              "    if (!read_base) read_base = get_null_drawable( context->attrs.format );\n"
+              "    if (!draw_base || !read_base) return FALSE;\n"
+              "    draw = impl_from_opengl_drawable( draw_base );"
+          )
+          assert opengl.count(old_act) == 1, f"Expected 1 match in dlls/winex11.drv/opengl.c, got {opengl.count(old_act)}"
+          opengl_path.write_text(opengl.replace(old_act, new_act, 1), encoding="utf-8")
+          print("Successfully patched dlls/winex11.drv/opengl.c")
           PY
 
       - name: Configure and compile Wine 11.23 (WoW64 i386+x86_64)
