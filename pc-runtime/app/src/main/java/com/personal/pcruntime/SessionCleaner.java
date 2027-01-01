@@ -21,15 +21,20 @@ public final class SessionCleaner {
 
     private SessionCleaner() {}
 
+    public static boolean isResidualProcess(String name, String shortName) {
+        String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        String sn = shortName == null ? "" : shortName.toLowerCase(Locale.ROOT);
+        return n.contains("wine") || n.contains("box64") || n.contains("pulse")
+                || n.contains(".exe") || n.contains("wineserver")
+                || sn.contains("wine") || sn.contains("box64") || sn.contains("pulse")
+                || sn.contains(".exe") || sn.contains("wineserver");
+    }
+
     public static void cleanAll(Context context) {
         try {
             List<ProcessHelper.PStat> procs = ProcessHelper.getChildProcesses();
             for (ProcessHelper.PStat p : procs) {
-                String name = p.name == null ? "" : p.name.toLowerCase(Locale.ROOT);
-                String shortName = p.shortName == null ? "" : p.shortName.toLowerCase(Locale.ROOT);
-                if (name.contains("wine") || name.contains("box64") || name.contains("pulse")
-                        || name.contains(".exe") || shortName.contains("wine")
-                        || shortName.contains("box64") || shortName.contains("pulse")) {
+                if (isResidualProcess(p.name, p.shortName)) {
                     try {
                         ProcessHelper.killProcess(p.pid);
                     } catch (Throwable ignored) {}

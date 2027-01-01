@@ -19,6 +19,9 @@ import com.winlator.xenvironment.RootFS;
 import java.io.File;
 
 public class DXVKConfigDialog extends ContentDialog {
+    public static final String DEFAULT_MAX_DEVICE_MEMORY_MB = "2048";
+    public static final int DEFAULT_COMPILER_THREADS = 2;
+
     public DXVKConfigDialog(String graphicsDriver, final View anchor) {
         super(anchor.getContext(), R.layout.dxvk_config_dialog);
         setIcon(R.drawable.icon_display_settings);
@@ -85,22 +88,25 @@ public class DXVKConfigDialog extends ContentDialog {
         }
     }
 
-    private static String getDXVKConfigContent(KeyValueSet config) {
+    public static String getDXVKConfigContent(KeyValueSet config) {
+        KeyValueSet safeConfig = config != null ? config : new KeyValueSet();
         String content = "";
 
-        String maxDeviceMemory = config.get("maxDeviceMemory");
-        if (!maxDeviceMemory.isEmpty() && !maxDeviceMemory.equals("0")) {
-            content += "dxgi.maxDeviceMemory = "+maxDeviceMemory+"\n";
-            content += "dxgi.maxSharedMemory = "+maxDeviceMemory+"\n";
+        String maxDeviceMemory = safeConfig.get("maxDeviceMemory");
+        if (maxDeviceMemory.isEmpty() || maxDeviceMemory.equals("0")) {
+            maxDeviceMemory = DEFAULT_MAX_DEVICE_MEMORY_MB;
         }
+        content += "dxgi.maxDeviceMemory = "+maxDeviceMemory+"\n";
+        content += "dxgi.maxSharedMemory = "+maxDeviceMemory+"\n";
+        content += "dxvk.numCompilerThreads = "+DEFAULT_COMPILER_THREADS+"\n";
 
-        String framerate = config.get("framerate");
+        String framerate = safeConfig.get("framerate");
         if (!framerate.isEmpty() && !framerate.equals("0")) {
             content += "dxgi.maxFrameRate = "+framerate+"\n";
             content += "d3d9.maxFrameRate = "+framerate+"\n";
         }
 
-        String customDevice = config.get("customDevice");
+        String customDevice = safeConfig.get("customDevice");
         if (customDevice.contains(":")) {
             String[] parts = customDevice.split(":");
             content += "dxgi.customDeviceId = "+parts[0]+"\n";

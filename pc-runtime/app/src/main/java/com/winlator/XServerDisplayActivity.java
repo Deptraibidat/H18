@@ -117,6 +117,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private TouchpadView touchpadView;
     private XEnvironment environment;
     private DrawerLayout drawerLayout;
+    private NavigationView navigationView;
     private Container container;
     private XServer xServer;
     private InputControlsManager inputControlsManager;
@@ -173,8 +174,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         drawerLayout = findViewById(R.id.DrawerLayout);
         drawerLayout.setOnApplyWindowInsetsListener((view, windowInsets) -> windowInsets.replaceSystemWindowInsets(0, 0, 0, 0));
         drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+        drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
+            @Override
+            public void onDrawerOpened(View drawerView) {
+                updateFpsDrawerMenuItem();
+            }
+        });
 
-        NavigationView navigationView = findViewById(R.id.NavigationView);
+        navigationView = findViewById(R.id.NavigationView);
         ProcessHelper.removeAllDebugCallbacks();
         launchFromLauncher = getIntent().getBooleanExtra("launch_from_launcher", false);
         launchStartTimeMs = System.currentTimeMillis();
@@ -312,7 +319,17 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         xServer.windowManager.addOnWindowModificationListener(new WindowManager.OnWindowModificationListener() {
             @Override
             public void onUpdateWindowContent(Window window) {
-                if (frameRating != null && window.id == frameRatingWindowId) frameRating.update();
+                if (frameRating != null && frameRating.getMode() != FrameRating.Mode.DISABLED) {
+                    if (window.id == frameRatingWindowId) {
+                        frameRating.update();
+                    }
+                    else if (frameRatingWindowId == -1 && !window.isDesktopWindow() && window.isRenderable()) {
+                        frameRatingWindowId = window.id;
+                        attachGpuInfoToFrameRating(window);
+                        frameRating.reset();
+                        frameRating.update();
+                    }
+                }
                 if (loadingOverlay != null && loadingOverlay.isShowing() && !window.isDesktopWindow() && window.isRenderable() && !window.getClassName().isEmpty()) {
                     loadingOverlay.hideAnimated();
                 }
@@ -460,7 +477,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if (logBridge != null) {
                 logBridge.detach();
             }
-            if (launchFromLauncher) SessionCleaner.cleanAll(this);
+            SessionCleaner.cleanAll(this);
             super.onDestroy();
             return;
         }
@@ -477,7 +494,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
-        if (launchFromLauncher) SessionCleaner.cleanAll(this);
+        SessionCleaner.cleanAll(this);
         ForegroundService.stopSession(this);
         super.onDestroy();
     }
@@ -535,6 +552,9 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
                 renderer.toggleFullscreen();
                 if (touchpadView != null) touchpadView.postDelayed(touchpadView::refreshXform, 120);
                 drawerLayout.closeDrawers();
+                break;
+            case R.id.menu_item_toggle_fps:
+                cycleFpsHudMode();
                 break;
             case R.id.menu_item_task_manager:
                 (new TaskManagerDialog(this)).show();
@@ -597,6 +617,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         }
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
+        SessionCleaner.cleanAll(this);
 
         Intent intent = getIntent();
         if (intent.hasExtra("exec_path")) {
@@ -697,6 +718,16 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     private void setupXEnvironment() {
         String rootPath = rootFS.getRootDir().getPath();
+        File cacheDir = new File(rootPath + RootFS.HOME_PATH + "/.cache");
+        File mesaCacheDir = new File(cacheDir, "mesa_shader_cache");
+        if (!mesaCacheDir.isDirectory()) mesaCacheDir.mkdirs();
+        envVars.put("XDG_CACHE_HOME", cacheDir.getAbsolutePath());
+        envVars.put("MESA_SHADER_CACHE_DIR", mesaCacheDir.getAbsolutePath());
+        envVars.put("MESA_SHADER_CACHE_DISABLE", "false");
+        envVars.put("MESA_SHADER_CACHE_MAX_SIZE", "512M");
+        envVars.put("DXVK_STATE_CACHE", "1");
+        envVars.put("VK_LOADER_DEBUG", "none");
+        envVars.put("X11_WND_GPU_INFO", "1");
         envVars.put("MESA_DEBUG", "silent");
         envVars.put("MESA_NO_ERROR", "1");
         envVars.put("WINEPREFIX", rootPath+RootFS.WINEPREFIX);
@@ -732,7 +763,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             String guestExecutable = wineInfo.loaderName()+" explorer /desktop="+desktopName+","+xServer.screenInfo+" "+getWineStartCommand();
             guestProgramLauncherComponent.setGuestExecutable(guestExecutable);
 
-            envVars.putAll(container.getEnvVars());
+            envVars.putAll(com.personal.pcruntime.AutoContainerManager.migrateLegacyEnvVars(container.getEnvVars()));
             if (shortcut != null) envVars.putAll(shortcut.getExtra("envVars"));
             if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1");
 
@@ -851,12 +882,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         UnityControlsOverlay unityOverlay = new UnityControlsOverlay(this, xServer, touchpadView, profileId);
         rootView.addView(unityOverlay);
 
-        if (container != null && container.getHUDMode() != FrameRating.Mode.DISABLED.ordinal()) {
-            frameRating = new FrameRating(this);
-            frameRating.setMode(FrameRating.Mode.values()[container.getHUDMode()]);
-            frameRating.setVisibility(View.GONE);
-            rootView.addView(frameRating);
-        }
+        frameRating = new FrameRating(this);
+        FrameRating.Mode initialHudMode = FrameRating.fromOrdinalSafe(container != null ? container.getHUDMode() : 0);
+        frameRating.setMode(initialHudMode);
+        frameRating.setVisibility(View.GONE);
+        rootView.addView(frameRating);
+        updateFpsDrawerMenuItem();
 
         if (launchFromLauncher) {
             String waitingTitle = getIntent().getStringExtra("game_name");
@@ -1337,18 +1368,103 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             }
 
             if (frameRatingWindow != null) {
-                if (frameRating.getMode() == FrameRating.Mode.FULL) {
-                    Property gpuInfo = frameRatingWindow.getProperty(Atom._NET_WM_GPU_INFO);
-                    frameRating.setGPUInfo(gpuInfo != null ? new String(gpuInfo.data.array()) : "N/A");
-                }
                 frameRatingWindowId = frameRatingWindow.id;
-                frameRating.reset();
+                if (frameRating.getMode() == FrameRating.Mode.FULL) {
+                    attachGpuInfoToFrameRating(frameRatingWindow);
+                }
+                if (frameRating.getMode() != FrameRating.Mode.DISABLED) {
+                    frameRating.reset();
+                }
             }
         }
         else if (window.id == frameRatingWindowId) {
             frameRatingWindowId = -1;
             runOnUiThread(() -> frameRating.setVisibility(View.GONE));
         }
+    }
+
+    private void attachGpuInfoToFrameRating(@Nullable Window window) {
+        if (frameRating == null) return;
+        String gpuInfoText = null;
+        if (window != null) {
+            Property gpuInfo = window.getProperty(Atom._NET_WM_GPU_INFO);
+            if (gpuInfo != null && gpuInfo.data != null) {
+                String parsed = new String(gpuInfo.data.array()).trim();
+                if (!parsed.isEmpty()) gpuInfoText = parsed;
+            }
+        }
+        if (gpuInfoText == null) {
+            try {
+                String renderer = com.winlator.core.GPUHelper.glGetRenderer(this);
+                if (renderer != null && !renderer.trim().isEmpty()) {
+                    gpuInfoText = renderer.trim();
+                }
+            } catch (Throwable ignored) {}
+        }
+        frameRating.setGPUInfo(gpuInfoText != null ? gpuInfoText : "Turnip / Adreno");
+    }
+
+    @Nullable
+    private Window findActiveRenderableWindow(@Nullable Window root) {
+        if (root == null) return null;
+        java.util.List<Window> children = root.getChildren();
+        for (int i = children.size() - 1; i >= 0; i--) {
+            Window child = children.get(i);
+            Window nested = findActiveRenderableWindow(child);
+            if (nested != null) return nested;
+            if (child.attributes.isMapped()
+                    && !child.isDesktopWindow()
+                    && child.getWidth() >= ScreenInfo.MIN_WIDTH
+                    && child.getHeight() >= ScreenInfo.MIN_HEIGHT
+                    && (child.isSurface() || child.isRenderable())) {
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private void cycleFpsHudMode() {
+        if (frameRating == null) return;
+        applyFpsHudMode(FrameRating.nextMode(frameRating.getMode()));
+    }
+
+    private void applyFpsHudMode(FrameRating.Mode newMode) {
+        if (frameRating == null) return;
+        frameRating.setMode(newMode);
+        if (container != null) {
+            container.setHUDMode((byte) newMode.ordinal());
+            container.saveData();
+        }
+        if (newMode == FrameRating.Mode.DISABLED) {
+            frameRating.setVisibility(View.GONE);
+        }
+        else {
+            Window targetWindow = null;
+            if (xServer != null && xServer.windowManager != null) {
+                if (frameRatingWindowId != -1) {
+                    targetWindow = xServer.windowManager.getWindow(frameRatingWindowId);
+                }
+                if (targetWindow == null) {
+                    targetWindow = findActiveRenderableWindow(xServer.windowManager.rootWindow);
+                    if (targetWindow != null) frameRatingWindowId = targetWindow.id;
+                }
+            }
+            if (newMode == FrameRating.Mode.FULL) {
+                attachGpuInfoToFrameRating(targetWindow);
+            }
+            frameRating.reset();
+            frameRating.setVisibility(View.VISIBLE);
+        }
+        updateFpsDrawerMenuItem();
+    }
+
+    private void updateFpsDrawerMenuItem() {
+        if (navigationView == null) return;
+        MenuItem fpsItem = navigationView.getMenu().findItem(R.id.menu_item_toggle_fps);
+        if (fpsItem == null) return;
+        FrameRating.Mode mode = frameRating != null ? frameRating.getMode() : FrameRating.Mode.DISABLED;
+        float fps = frameRating != null ? frameRating.getLastFPS() : 0f;
+        fpsItem.setTitle(FrameRating.formatDrawerTitle(mode, fps));
     }
 
     public boolean verifyUserRegistry() {

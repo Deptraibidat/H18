@@ -62,6 +62,45 @@ public final class AutoContainerManager {
         return root;
     }
 
+    public static String migrateLegacyEnvVars(String currentEnvVars) {
+        if (currentEnvVars == null || currentEnvVars.trim().isEmpty()) {
+            return Container.DEFAULT_ENV_VARS;
+        }
+        EnvVars env = new EnvVars();
+        for (String token : currentEnvVars.trim().split("\\s+")) {
+            int eq = token.indexOf('=');
+            if (eq <= 0) continue;
+            String key = token.substring(0, eq);
+            String value = token.substring(eq + 1);
+            if (key.equals("TU_DEBUG") && value.equals("noconform")) {
+                continue;
+            }
+            if (key.equals("TU_DEBUG") && value.contains("noconform")) {
+                java.util.ArrayList<String> kept = new java.util.ArrayList<>();
+                for (String part : value.split(",")) {
+                    if (!part.trim().isEmpty() && !part.trim().equals("noconform")) {
+                        kept.add(part.trim());
+                    }
+                }
+                if (kept.isEmpty()) continue;
+                value = String.join(",", kept);
+            }
+            if (key.equals("MESA_VK_WSI_PRESENT_MODE") && value.equalsIgnoreCase("mailbox")) {
+                continue;
+            }
+            if (key.equals("MESA_SHADER_CACHE_MAX_SIZE") && value.equalsIgnoreCase("1G")) {
+                value = "512M";
+            }
+            env.put(key, value);
+        }
+        if (!env.has("WINE_LARGE_ADDRESS_AWARE")) env.put("WINE_LARGE_ADDRESS_AWARE", "1");
+        if (!env.has("DXVK_STATE_CACHE")) env.put("DXVK_STATE_CACHE", "1");
+        if (!env.has("VK_LOADER_DEBUG")) env.put("VK_LOADER_DEBUG", "none");
+        if (!env.has("MESA_SHADER_CACHE_DISABLE")) env.put("MESA_SHADER_CACHE_DISABLE", "false");
+        if (!env.has("MESA_SHADER_CACHE_MAX_SIZE")) env.put("MESA_SHADER_CACHE_MAX_SIZE", "512M");
+        return env.toString();
+    }
+
     public static Container ensureBaseContainer(Context context) {
         ContainerManager manager = new ContainerManager(context);
         if (!manager.getContainers().isEmpty()) {
@@ -83,8 +122,10 @@ public final class AutoContainerManager {
                 c.setWineVersion(WineInfo.MAIN_WINE_INFO.identifier());
                 updated = true;
             }
-            if (!c.getEnvVars().contains("WINE_LARGE_ADDRESS_AWARE")) {
-                c.setEnvVars(Container.DEFAULT_ENV_VARS);
+            String currentEnv = c.getEnvVars();
+            String migratedEnv = migrateLegacyEnvVars(currentEnv);
+            if (!migratedEnv.equals(currentEnv)) {
+                c.setEnvVars(migratedEnv);
                 updated = true;
             }
             if (updated) c.saveData();

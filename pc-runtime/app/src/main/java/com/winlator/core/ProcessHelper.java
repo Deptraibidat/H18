@@ -286,6 +286,59 @@ public abstract class ProcessHelper {
         }
     }
 
+    public static PStat parseProcStatLine(String statLine) {
+        if (statLine == null || statLine.isEmpty()) return null;
+        int openParen = statLine.indexOf('(');
+        int closeParen = statLine.lastIndexOf(')');
+        if (openParen <= 0 || closeParen <= openParen) return null;
+
+        String pidStr = statLine.substring(0, openParen).trim();
+        String shortName = statLine.substring(openParen + 1, closeParen);
+        String rest = statLine.substring(closeParen + 1).trim();
+        String[] fields = rest.split("\\s+");
+        if (fields.length < 2) return null;
+
+        try {
+            PStat pstat = new PStat();
+            pstat.pid = Integer.parseInt(pidStr);
+            pstat.shortName = shortName;
+            switch (fields[0]) {
+                case "R":
+                    pstat.state = PState.RUNNING;
+                    break;
+                case "S":
+                    pstat.state = PState.SLEEPING;
+                    break;
+                case "D":
+                    pstat.state = PState.WAITING;
+                    break;
+                case "Z":
+                    pstat.state = PState.ZOMBIE;
+                    break;
+                case "T":
+                    pstat.state = PState.STOPPED;
+                    break;
+                case "X":
+                    pstat.state = PState.DEAD;
+                    break;
+                default:
+                    pstat.state = PState.OTHER;
+                    break;
+            }
+            pstat.parentPID = Integer.parseInt(fields[1]);
+            return pstat;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    public static boolean isGuestProcessName(String name, String shortName) {
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+        String sn = shortName == null ? "" : shortName.toLowerCase(java.util.Locale.ROOT);
+        return n.contains("wine") || n.contains("box64") || n.contains(".exe")
+                || sn.contains("wine") || sn.contains("box64") || sn.contains(".exe");
+    }
+
     public static List<PStat> getChildProcesses() {
         File procFile = new File("/proc");
         String[] pids = procFile.list((file, name) -> (new File(file, name)).isDirectory() && name.matches("[0-9]+"));
@@ -294,60 +347,20 @@ public abstract class ProcessHelper {
         int parentPID = Os.getpid();
 
         for (String pid : pids) {
-            try (Scanner scanner = new Scanner(new FileInputStream("/proc/"+pid+"/stat"))) {
-                PStat pstat = new PStat();
-                int index = 0;
-
-                while (scanner.hasNext() && index < 4) {
-                    switch (index++) {
-                        case 0:
-                            pstat.pid = scanner.nextInt();
-                            break;
-                        case 1:
-                            Pattern oldDelimiter = scanner.delimiter();
-                            scanner.useDelimiter("\\)");
-                            pstat.shortName = scanner.hasNext() ? scanner.next().substring(2) : "";
-                            scanner.useDelimiter(oldDelimiter);
-                            if (scanner.hasNext()) scanner.next();
-                            break;
-                        case 2: {
-                            switch (scanner.next()) {
-                                case "R":
-                                    pstat.state = PState.RUNNING;
-                                    break;
-                                case "S":
-                                    pstat.state = PState.SLEEPING;
-                                    break;
-                                case "D":
-                                    pstat.state = PState.WAITING;
-                                    break;
-                                case "Z":
-                                    pstat.state = PState.ZOMBIE;
-                                    break;
-                                case "T":
-                                    pstat.state = PState.STOPPED;
-                                    break;
-                                case "X":
-                                    pstat.state = PState.DEAD;
-                                    break;
-                            }
-                            break;
-                        }
-                        case 3:
-                            pstat.parentPID = scanner.nextInt();
-                            break;
-                    }
-                }
+            try (BufferedReader reader = new BufferedReader(new FileReader("/proc/"+pid+"/stat"))) {
+                String line = reader.readLine();
+                PStat pstat = parseProcStatLine(line);
+                if (pstat == null || pstat.pid == parentPID) continue;
 
                 if (pstat.parentPID == parentPID || pstat.pid > parentPID) {
                     pstat.name = getProcessName(pstat.pid);
                     if (pstat.name.isEmpty()) pstat.name = pstat.shortName;
-                    pstat.guestProcess = pstat.name.contains("wine") || pstat.name.contains(".exe");
+                    pstat.guestProcess = isGuestProcessName(pstat.name, pstat.shortName);
                     result.add(pstat);
                 }
             }
             catch (Exception e) {
-                return Collections.emptyList();
+                continue;
             }
         }
 

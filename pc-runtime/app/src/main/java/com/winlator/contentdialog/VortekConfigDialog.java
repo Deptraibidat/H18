@@ -15,7 +15,7 @@ import com.winlator.widget.MultiSelectionComboBox;
 import com.winlator.xenvironment.components.VortekRendererComponent;
 
 public class VortekConfigDialog extends ContentDialog {
-    public static final GPUHelper.VkPresentMode DEFAULT_PRESENT_MODE = GPUHelper.VkPresentMode.MAILBOX;
+    public static final GPUHelper.VkPresentMode DEFAULT_PRESENT_MODE = GPUHelper.VkPresentMode.FIFO;
     public static final String DEFAULT_VK_MAX_VERSION = GPUHelper.vkVersionMajor(VortekRendererComponent.VK_MAX_VERSION)+"."+GPUHelper.vkVersionMinor(VortekRendererComponent.VK_MAX_VERSION);
 
     public VortekConfigDialog(final View anchor) {

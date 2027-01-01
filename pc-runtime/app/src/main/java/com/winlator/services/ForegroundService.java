@@ -324,6 +324,7 @@ public class ForegroundService extends Service {
 
         sessionActive.set(false);
         isSessionInBackground = false;
+        com.personal.pcruntime.SessionCleaner.cleanAll(this);
 
         new Thread(() -> new Handler(Looper.getMainLooper()).post(() -> {
             serviceRunning.set(false);
@@ -352,6 +353,12 @@ public class ForegroundService extends Service {
         if (screenStateReceiver != null) {
             try { unregisterReceiver(screenStateReceiver); } catch (Exception ignored) {}
             screenStateReceiver = null;
+        }
+
+        if (screenReceiverThread != null) {
+            screenReceiverThread.quitSafely();
+            screenReceiverThread = null;
+            screenReceiverHandler = null;
         }
 
         if (notificationUtils != null) {

@@ -15,7 +15,8 @@ import com.winlator.core.KeyValueSet;
 import com.winlator.core.StringUtils;
 
 public class TurnipConfigDialog extends ContentDialog {
-    private static final GPUHelper.VkPresentMode DEFAULT_PRESENT_MODE = GPUHelper.VkPresentMode.MAILBOX;
+    public static final GPUHelper.VkPresentMode DEFAULT_PRESENT_MODE = GPUHelper.VkPresentMode.FIFO;
+    public static final String DEFAULT_MAX_DEVICE_MEMORY_MB = "2048";
 
     public TurnipConfigDialog(final View anchor) {
         super(anchor.getContext(), R.layout.turnip_config_dialog);
@@ -46,35 +47,45 @@ public class TurnipConfigDialog extends ContentDialog {
         });
     }
 
-    private static boolean isForceSYSMEM(Context context) {
-        short modelId = GPUHelper.getAdrenoModelId(context);
+    private static boolean isForceSYSMEM(short modelId) {
         return modelId >= 700 && modelId != 710 && modelId != 720 && modelId != 732 && modelId != 735;
     }
 
-    private static boolean isForceGMEM(Context context) {
-        short modelId = GPUHelper.getAdrenoModelId(context);
+    private static boolean isForceGMEM(short modelId) {
         return modelId == 710 || modelId == 720 || modelId == 732;
     }
 
-    public static void setEnvVars(Context context, KeyValueSet config, EnvVars envVars) {
-        String maxDeviceMemory = config.get("maxDeviceMemory", "0");
-        if (!maxDeviceMemory.equals("0")) envVars.put("TU_OVERRIDE_HEAP_SIZE", maxDeviceMemory);
-        if (config.getBoolean("directRendering", true)) envVars.put("MESA_VK_WSI_NATIVE_MEM_IMPORTED", "1");
+    public static void applyEnvVars(short adrenoModelId, KeyValueSet config, EnvVars envVars) {
+        KeyValueSet safeConfig = config != null ? config : new KeyValueSet();
+        String maxDeviceMemory = safeConfig.get("maxDeviceMemory", "0");
+        if (maxDeviceMemory.isEmpty() || maxDeviceMemory.equals("0")) {
+            maxDeviceMemory = DEFAULT_MAX_DEVICE_MEMORY_MB;
+        }
+        envVars.put("TU_OVERRIDE_HEAP_SIZE", maxDeviceMemory);
+        if (safeConfig.getBoolean("directRendering", true)) envVars.put("MESA_VK_WSI_NATIVE_MEM_IMPORTED", "1");
 
-        int presentModeIdx = config.getInt("presentMode", DEFAULT_PRESENT_MODE.ordinal());
-        String presentMode = GPUHelper.VkPresentMode.values()[presentModeIdx].value();
+        int presentModeIdx = safeConfig.getInt("presentMode", DEFAULT_PRESENT_MODE.ordinal());
+        GPUHelper.VkPresentMode[] modes = GPUHelper.VkPresentMode.values();
+        if (presentModeIdx < 0 || presentModeIdx >= modes.length) {
+            presentModeIdx = DEFAULT_PRESENT_MODE.ordinal();
+        }
+        String presentMode = modes[presentModeIdx].value();
         envVars.put("MESA_VK_WSI_PRESENT_MODE", presentMode);
 
         String tuDebug = envVars.get("TU_DEBUG");
-        if (isForceSYSMEM(context) && !tuDebug.contains("sysmem")) {
+        if (isForceSYSMEM(adrenoModelId) && !tuDebug.contains("sysmem")) {
             envVars.put("TU_DEBUG", (!tuDebug.isEmpty() ? tuDebug+"," : "")+"sysmem");
         }
-        else if (isForceGMEM(context) && !tuDebug.contains("gmem")) {
+        else if (isForceGMEM(adrenoModelId) && !tuDebug.contains("gmem")) {
             envVars.put("TU_DEBUG", (!tuDebug.isEmpty() ? tuDebug+"," : "")+"gmem");
         }
         tuDebug = envVars.get("TU_DEBUG");
         if (!tuDebug.contains("deck_emu")) {
             envVars.put("TU_DEBUG", (!tuDebug.isEmpty() ? tuDebug+"," : "")+"deck_emu");
         }
+    }
+
+    public static void setEnvVars(Context context, KeyValueSet config, EnvVars envVars) {
+        applyEnvVars(GPUHelper.getAdrenoModelId(context), config, envVars);
     }
 }

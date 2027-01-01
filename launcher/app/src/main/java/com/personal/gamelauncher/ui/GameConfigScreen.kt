@@ -563,7 +563,7 @@ fun GameConfigScreen(
                     value = extraEnvJson,
                     onValueChange = { extraEnvJson = it },
                     label = { Text("Biến môi trường bổ sung (JSON)") },
-                    placeholder = { Text("{\"TU_DEBUG\":\"noconform\"}") },
+                    placeholder = { Text("{\"TU_OVERRIDE_HEAP_SIZE\":\"2048\"}") },
                     colors = fieldColors,
                     modifier = Modifier.fillMaxWidth()
                 )

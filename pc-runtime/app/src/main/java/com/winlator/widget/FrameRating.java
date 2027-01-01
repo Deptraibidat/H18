@@ -89,8 +89,45 @@ public class FrameRating extends FrameLayout implements Runnable {
         return mode;
     }
 
+    public float getLastFPS() {
+        return lastFPS;
+    }
+
+    public static Mode nextMode(Mode current) {
+        if (current == null) return Mode.SIMPLE;
+        switch (current) {
+            case DISABLED: return Mode.SIMPLE;
+            case SIMPLE: return Mode.FULL;
+            case FULL:
+            default: return Mode.DISABLED;
+        }
+    }
+
+    public static Mode fromOrdinalSafe(int ordinal) {
+        Mode[] values = Mode.values();
+        if (ordinal < 0 || ordinal >= values.length) return Mode.DISABLED;
+        return values[ordinal];
+    }
+
+    public static String formatDrawerTitle(Mode mode, float fps) {
+        Mode safeMode = mode != null ? mode : Mode.DISABLED;
+        switch (safeMode) {
+            case SIMPLE:
+                return fps > 0f
+                        ? String.format(Locale.ENGLISH, "FPS: %.1f (Chỉ FPS)", fps)
+                        : "FPS: Chỉ FPS";
+            case FULL:
+                return fps > 0f
+                        ? String.format(Locale.ENGLISH, "FPS: %.1f (Đầy đủ)", fps)
+                        : "FPS: Đầy đủ";
+            case DISABLED:
+            default:
+                return "FPS: Tắt";
+        }
+    }
+
     public void setMode(Mode mode) {
-        this.mode = mode;
+        this.mode = mode != null ? mode : Mode.DISABLED;
         setupPanels();
     }
 
@@ -119,15 +156,21 @@ public class FrameRating extends FrameLayout implements Runnable {
 
     @Override
     public void run() {
+        if (mode == Mode.DISABLED) {
+            if (getVisibility() != View.GONE) setVisibility(View.GONE);
+            return;
+        }
         if (getVisibility() == GONE) setVisibility(View.VISIBLE);
         ((TextView)fpsPanel.getChildAt(1)).setText(String.format(Locale.ENGLISH, "%.1f", lastFPS));
 
         if (mode == Mode.FULL && ++tick >= 2) {
             tick = 0;
-            activityManager.getMemoryInfo(memoryInfo);
-            long usedMem = memoryInfo.totalMem - memoryInfo.availMem;
-            String ramText = StringUtils.formatBytes(usedMem, false)+"/"+StringUtils.formatBytes(memoryInfo.totalMem);
-            ((TextView)ramPanel.getChildAt(1)).setText(ramText);
+            if (activityManager != null && memoryInfo != null) {
+                activityManager.getMemoryInfo(memoryInfo);
+                long usedMem = memoryInfo.totalMem - memoryInfo.availMem;
+                String ramText = StringUtils.formatBytes(usedMem, false)+"/"+StringUtils.formatBytes(memoryInfo.totalMem);
+                ((TextView)ramPanel.getChildAt(1)).setText(ramText);
+            }
 
             if (cpuInfo == null) {
                 cpuInfo = "Box64 v"+ Box64Utils.extractBinVersion(cpuPanel.getContext());
